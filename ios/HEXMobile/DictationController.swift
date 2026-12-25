@@ -7,11 +7,15 @@ import UIKit
 @MainActor
 @Observable
 final class DictationController {
-    static let shared = DictationController(
-        autoPrepareOnInit: ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil,
-        deferSpeech: OnboardingProgress.defersSpeech(page: OnboardingProgress.launchPage),
-        cleaner: AppleIntelligenceCleaner()
-    )
+    static let shared: DictationController = {
+        let run = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil
+        if run && CompactUltraModel.personal { applyPersonalDefaults() }
+        return DictationController(
+            autoPrepareOnInit: run,
+            deferSpeech: OnboardingProgress.defersSpeech(page: OnboardingProgress.launchPage),
+            cleaner: CompactUltraModel.personal ? nil : AppleIntelligenceCleaner()
+        )
+    }()
 
     private static let minCaptureDuration: TimeInterval = 0.30
     private static let maxCaptureDuration: TimeInterval = 60.0
@@ -302,6 +306,10 @@ final class DictationController {
         wireSystemIntentBus()
         self.multilingualDownload.onDownloaded = { [weak self] in
             self?.downloadNetwork.forgetMobileData(for: .multilingual)
+            if CompactUltraModel.personal {
+                self?.prepareModel()
+                return
+            }
             self?.syncMultilingualParakeet()
         }
         // Settings › Dictation › Model: Multilingual downloads by itself only on Wi-Fi, as English does.
@@ -973,6 +981,9 @@ final class DictationController {
                             && (keyboardJobID == nil || keyboardHints)
                     )
                     try Task.checkCancellation()
+                    if CompactUltraModel.personal && !(activeTranscriber is ParakeetUltraTranscriber) {
+                        throw ParakeetUltraTranscriber.TranscriberError.notPrepared
+                    }
                     rawText = try await activeTranscriber.transcribe(captureURL, vocabulary: hints)
                 }
                 guard let self, self.jobGeneration == captureGeneration, !Task.isCancelled else {

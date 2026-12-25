@@ -78,6 +78,19 @@ extension DictationController {
     /// whose model won't install here; each move sets a language aside, so it can't loop.
     func prepareModel(fallbacksLeft: Int = 2, candidate preset: (any LocalTranscribing)? = nil) {
         didRequestSpeech()
+        if CompactUltraModel.personal {
+            engine = .parakeetUltra
+            guard models.isUltraDownloaded else {
+                downloadNetwork.watch()
+                multilingualDownload.start()
+                return
+            }
+            preparePersonalEncoder()
+            guard !models.ultraGuard.lastLoadWasInterrupted else {
+                failModel("Ultra paused after an interrupted load. Open Dictation → Repair Compact Ultra.")
+                return
+            }
+        }
         discardIncompatibleTranscriber(replacing: preset != nil)
         preparedEngineSettings = engineSettings()
         modelPrepGeneration &+= 1
@@ -136,12 +149,12 @@ extension DictationController {
                 self.syncMultilingualParakeet()
             } catch {
                 guard self.modelPrepGeneration == prepGen else { return }
-                if fallbacksLeft > 0, self.setAsideOptionalModel(after: error) {
+                if !CompactUltraModel.personal, fallbacksLeft > 0, self.setAsideOptionalModel(after: error) {
                     self.prepareModel(fallbacksLeft: fallbacksLeft - 1)
                     return
                 }
                 let unavailable = error as? SpeechModelUnavailable
-                if fallbacksLeft > 0, let notice = Self.switchNotice(for: error) {
+                if !CompactUltraModel.personal, fallbacksLeft > 0, let notice = Self.switchNotice(for: error) {
                     // Automatic set the language aside, or Parakeet had no room: prepare what
                     // Hex picks now.
                     self.languageNotice = notice

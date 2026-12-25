@@ -162,7 +162,7 @@ struct DictationSettingsPage: View {
 
         // While the keyboard records by itself (iOS 26 and later): one 3-way choice for live
         // words instead of two interacting switches.
-        if #available(iOS 26.0, *), !dictation.engine.isGigaAM {
+        if #available(iOS 26.0, *), !CompactUltraModel.personal, !dictation.engine.isGigaAM {
             SettingsCard {
                 SettingsAdaptiveRow(
                     title: String(localized: "Live words"),
@@ -226,7 +226,11 @@ struct DictationSettingsPage: View {
     var body: some View {
         SettingsPageScaffold(title: "Dictation", startsAt: opensAtSpeechModel ? Self.speechModelRow : nil) {
             SettingsSectionHeader(title: "Speech model")
-            SpeechModelSummary(dictation: dictation, refresh: revision) { showsModels = true }
+            if CompactUltraModel.personal {
+                PersonalUltraCard(dictation: dictation).id(Self.speechModelRow)
+            } else {
+                SpeechModelSummary(dictation: dictation, refresh: revision) { showsModels = true }
+            }
 
             SettingsSectionHeader(title: "Style and language")
             SettingsCard {
@@ -254,19 +258,21 @@ struct DictationSettingsPage: View {
 
                 DictationLanguageRow(dictation: dictation)
 
-                SettingsDivider()
-                EnglishOnlyRow(dictation: dictation)
+                if !CompactUltraModel.personal {
+                    SettingsDivider()
+                    EnglishOnlyRow(dictation: dictation)
 
-                SettingsDivider()
+                    SettingsDivider()
 
-                TranslateDictationRow()
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 10)
-                    .frame(minHeight: 50)
+                    TranslateDictationRow()
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 10)
+                        .frame(minHeight: 50)
+                }
             }
 
             if CompactUltraBudget.lean {
-                DisclosureGroup("Formatting, review, live words and vocabulary", isExpanded: $showExtras) {
+                DisclosureGroup("Formatting, review and vocabulary", isExpanded: $showExtras) {
                     formattingOptions
                 }
             } else {
@@ -336,24 +342,26 @@ struct DictationSettingsPage: View {
                 .frame(minHeight: 50)
             }
 
-            SettingsSectionHeader(title: "Models and downloads")
+            if !CompactUltraModel.personal {
+                SettingsSectionHeader(title: "Models and downloads")
 
-            SettingsCard { GigaAMSettingsRow(dictation: dictation, isOpen: $showsModels) }
+                SettingsCard { GigaAMSettingsRow(dictation: dictation, isOpen: $showsModels) }
 
-            Group {
-                if dictation.speechDeferred {
-                    SpeechSetupPrompt { dictation.prepareModel() }
-                } else if dictation.englishOnly || dictation.engine.isGigaAM {
-                    SpeechModelNote(dictation: dictation)
-                } else {
-                    keyboardSpeechSettings
+                Group {
+                    if dictation.speechDeferred {
+                        SpeechSetupPrompt { dictation.prepareModel() }
+                    } else if dictation.englishOnly || dictation.engine.isGigaAM {
+                        SpeechModelNote(dictation: dictation)
+                    } else {
+                        keyboardSpeechSettings
+                    }
                 }
-            }
-            .id(Self.speechModelRow)
+                .id(Self.speechModelRow)
 
-            if CompactUltraModel.included {
-                SettingsSectionHeader(title: "Experiments")
-                CompactUltraRow(dictation: dictation)
+                if CompactUltraModel.included {
+                    SettingsSectionHeader(title: "Experiments")
+                    CompactUltraRow(dictation: dictation)
+                }
             }
         }
         .animation(HexMotion.settleAnimation(reduceMotion: reduceMotion), value: customVocabularyOn)

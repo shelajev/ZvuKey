@@ -8,6 +8,8 @@ import Foundation
 @MainActor
 final class KeyboardParakeet {
     static let shared = KeyboardParakeet()
+    private(set) var compactFailure: CompactFailure?
+
 
     struct Choice: Equatable {
         let multilingual: Bool
@@ -117,6 +119,7 @@ final class KeyboardParakeet {
                 compactEncoder: encoder, scriptHint: hint
             )
         }
+        guard !CompactUltraModel.personal else { return nil }
         guard let picked = plan.modelChoice else { return nil }
         return Choice(multilingual: picked.model.isMultilingual, language: picked.language, compactEncoder: nil)
     }
@@ -154,7 +157,8 @@ final class KeyboardParakeet {
             return
         }
         let settings = KeyboardParakeetSettings()
-        if loaded?.multilingual == choice.multilingual, loaded?.compact == compact {
+        if loaded?.multilingual == choice.multilingual, loaded?.compact == compact,
+           !(CompactUltraModel.personal && settings.purgesCompiled) {
             // Still loaded: say so again if Hex cleared it (the switch turned off and on).
             if settings.keyboardState?.state != .ready {
                 settings.setKeyboardState(.ready, multilingual: choice.multilingual)
@@ -222,7 +226,7 @@ final class KeyboardParakeet {
                 self.loadTask = nil
                 setAside.insert(choice.recognizer)
                 settings.setKeyboardState(.unavailable, multilingual: choice.multilingual, reason: .notOnNeuralEngine)
-                KeyboardProbeLog.shared.write("parakeet: \(choice.label) not on the Neural Engine, Apple's speech recognition \(Self.memory())")
+                KeyboardProbeLog.shared.write("parakeet: \(choice.label) not on the Neural Engine \(Self.memory())")
                 return
             }
             let neuralBefore = Self.memory().neural
@@ -272,7 +276,7 @@ final class KeyboardParakeet {
                     await manager.cleanup()
                     setAside.insert(choice.recognizer)
                     settings.setKeyboardState(.unavailable, multilingual: choice.multilingual, reason: .notOnNeuralEngine)
-                    KeyboardProbeLog.shared.write("parakeet: \(choice.label) not on the Neural Engine, Apple's speech recognition \(Self.memory())")
+                    KeyboardProbeLog.shared.write("parakeet: \(choice.label) not on the Neural Engine \(Self.memory())")
                     return
                 }
                 let cold = seconds >= Self.compilingLoad
@@ -312,6 +316,7 @@ final class KeyboardParakeet {
     /// transcription running, a recording longer than `KeyboardParakeetBudget.longestAudio` or
     /// without the room it needs, nothing heard, or an error.
     func transcribe(_ url: URL, audioSeconds: Double) async -> Transcript? {
+        compactFailure = nil
         guard let choice = Self.choice(), !compactBusy else { return nil }
         guard choice.compactEncoder != nil else {
             return await decode(url, audioSeconds: audioSeconds, choice: choice)
@@ -330,7 +335,9 @@ final class KeyboardParakeet {
         if CompactUltraBudget.lean {
             await RussianGrammar.shared.waitForIdle()
         }
-        if loaded?.compact != true { await loadCompactAfterCapture(choice) }
+        if loaded?.compact != true || (CompactUltraModel.personal && KeyboardParakeetSettings().purgesCompiled) {
+            await loadCompactAfterCapture(choice)
+        }
         guard !Task.isCancelled, Self.choice() == choice, !KeyboardLocalDictation.microphoneInUse else {
             releaseForOtherModel()
             await cleanupTask?.value
@@ -398,7 +405,7 @@ final class KeyboardParakeet {
     private func decode(_ url: URL, audioSeconds: Double, choice: Choice) async -> Transcript? {
         let before = Self.memory()
         func fallback(_ reason: String) -> Transcript? {
-            KeyboardProbeLog.shared.write("parakeet: dictation engine=apple (\(reason)) audio=\(String(format: "%.1f", audioSeconds)) s \(before)")
+            KeyboardProbeLog.shared.write("parakeet: decode declined (\(reason)) audio=\(String(format: "%.1f", audioSeconds)) s \(before)")
             return nil
         }
         let compact = choice.compactEncoder != nil
@@ -416,6 +423,7 @@ final class KeyboardParakeet {
                 footprint: before.footprint, available: before.available, audioSeconds: audioSeconds
             )
         guard fits else {
+            if compact { compactFailure = .memory }
             return fallback("short of memory for \(String(format: "%.0f", audioSeconds)) s of audio")
         }
         isTranscribing = true
@@ -447,7 +455,10 @@ final class KeyboardParakeet {
             let seconds = Date().timeIntervalSince(started)
             let peak = sampler.stop()
             let text = result.text.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !text.isEmpty else { return fallback("\(choice.label) heard nothing") }
+            guard !text.isEmpty else {
+                if compact { compactFailure = .silent }
+                return fallback("\(choice.label) heard nothing")
+            }
             KeyboardProbeLog.shared.write(String(
                 format: "parakeet: dictation engine=%@ limit=%.0f MB footprint before=%.1f MB peak=%.1f MB load=%.1f s (%@, %.0f s ago) transcribe=%.2f s audio=%.1f s neural=%.0f MB",
                 choice.label, Self.mb(before.footprint + before.available), Self.mb(before.footprint), Self.mb(peak),
@@ -641,15 +652,42 @@ nonisolated final class FootprintPeak: @unchecked Sendable {
     }
 }
 
-/// An explicitly requested remote result takes precedence. A captured Dev job
-/// never silently switches to another local model.
+/// Compact-only failures are visible and never trigger a second recognizer.
+nonisolated enum CompactFailure: Error {
+    case setup, memory, duration, silent, unavailable
+
+    var instruction: String {
+        switch self {
+        case .setup: "Open CopeyKey → Dictation → Repair Compact Ultra."
+        case .memory: "Low memory. Switch keyboards and back, or dictate in CopeyKey."
+        case .duration: "Try a shorter clip or dictate in CopeyKey."
+        case .silent: "No words heard. Check the layout and try again."
+        case .unavailable: "Ultra stopped. Open CopeyKey → Dictation → Repair Compact Ultra."
+        }
+    }
+}
+
 @available(iOS 26.0, *)
 enum KeyboardTranscription {
-    static func transcribe(
+    @MainActor static func transcribe(
         _ url: URL, hints: [String], audioSeconds: Double, astra: String? = nil,
         keyboardHints: Bool = false, devLanguage: String? = nil
     ) async throws -> KeyboardParakeet.Transcript {
         try Task.checkCancellation()
+        if CompactUltraModel.personal {
+            guard KeyboardParakeet.usesCompactUltra else { throw CompactFailure.setup }
+            guard CompactUltraBudget.accepts(audioSeconds) else { throw CompactFailure.duration }
+            let decoder = KeyboardParakeet.shared
+            let result = await decoder.transcribe(url, audioSeconds: audioSeconds)
+            try Task.checkCancellation()
+            guard let result, result.recognizer == .compactUltra else {
+                if let failure = decoder.compactFailure { throw failure }
+                if KeyboardParakeetSettings().unavailableReason == .shortOfMemory { throw CompactFailure.memory }
+                throw CompactFailure.unavailable
+            }
+            noteLanguage(result.language)
+            return result
+        }
         if let astra {
             let settings = LanguageSettings()
             let locale = settings.effectiveDictationLanguage ?? settings.wantedDictationLanguage() ?? "en-US"

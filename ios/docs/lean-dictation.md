@@ -1,10 +1,10 @@
-# Lean dictation branch
+# CopeyKey · personal iPhone build
 
-This personal build uses the existing Compact Ultra installer. It keeps both keyboard layouts, swipe typing, the ordinary speech models and the Apple fallback. The memory changes run automatically with Compact Ultra enabled on keyboards reporting a limit below 131 MiB. Before a measurement, the fallback is less than 7 GiB physical RAM. No permissions or downloaded files are changed.
+CopeyKey keeps swipe typing and defaults to English and Russian. Switch languages by swiping the space bar. Compact Ultra is the only keyboard recognizer. The host app uses regular Ultra. Apple Speech fallback, live Apple transcription, Apple Intelligence cleanup and remote dictation are disabled in this profile.
 
 ## Try it on a Mac
 
-Use Xcode 26+, XcodeGen 2.46+, uv and Python 3.12 or newer. The signing team needs App Groups. Use your own unique bundle prefix so the test app can coexist with TestFlight. From the repository root, replace the two signing placeholders.
+Use Xcode 26+, XcodeGen 2.46+, uv and Python 3.12 or newer. The signing team needs App Groups. Use your own unique bundle prefix so the test app can coexist with TestFlight. Use a fresh checkout of `lean-dictation`. Replace the team and bundle prefix below. The prefix also determines the App Group and handoff URL scheme. Never reuse the installed ZvuKey prefix.
 
 ```sh
 cd ios
@@ -12,20 +12,19 @@ mkdir -p build
 git clone --depth 1 --branch v0.18.5 https://github.com/FluidInference/FluidAudio.git build/FluidAudio-0.18.5
 python3 benchmark/compact-ultra/prepare.py --fluid build/FluidAudio-0.18.5
 python3 benchmark/compact-ultra/prepare.py --check
-python3 scripts/personal-project.py --compact-ultra --team YOURTEAMID --bundle-id net.yourdomain.zvulean
+python3 scripts/personal-project.py --compact-ultra --team YOURTEAMID --bundle-id net.yourdomain.copeykey
 open HEXMobile.xcodeproj
 ```
 
-Select the **HEXMobile** scheme and the connected phone, then Run. Keep using the same project. After a source update that changes the project, repeat generation with the saved profile using `python3 scripts/personal-project.py --compact-ultra`. See [Signing](../Signing/README.md) for the team requirements. A standalone keyboard without an App Group cannot use these models.
+Select **HEXMobile** and the phone, then Run. The installed names are **CopeyKey** and **CopeyKey Keyboard**. Some inherited copy still says ZvuKey. After the first generation, `python3 scripts/personal-project.py` remembers the Compact project and signing choices. Restage after changes to the generator or FluidAudio patch.
 
-Enable this keyboard and Full Access. Grant microphone and speech permissions. Choose Standard speech models and Multilingual Parakeet Ultra. Keep the regular download installed. Turn off English only, two-language dictation, remote dictation, Cohere and translation. Install the extra encoder in Dictation → Compact Ultra and enable it. Leave 2 GB free for installation. End the host app's mic session. In Notes, look for Compact Ultra beside Undo after stopping.
+Choose dictation setup on Wi-Fi. Allow the microphone, add CopeyKey Keyboard and enable Full Access. Keep about 3 GB free during setup. The app downloads shared Ultra (~632 MB) and the folded encoder (~605 MB) and enables it after verification. No English V2 download is required. In Settings → Dictation, **Repair Compact Ultra** reapplies the preset, clears failed-load flags and retries missing downloads. Switch keyboards and back before dictating again. If memory is still low, use the app. A failed recording is not guaranteed to be recoverable.
 
-## What to compare
+## Phone checks
 
-1. Say “Сегодня хорошая погода” with Dictation set to Automatic and Keyboard → Languages → English and Russian → Switch dictation too enabled. Swipe the space bar to Russian first. Switch to English and say “The build failed yesterday”. Repeat without closing Notes. The debug probe should show joint support for the script filter and requested script ru then en. Explicit dictation choices take priority until the next layout switch clears them. For unrestricted mixed speech, turn the switch off and choose Automatic. Compare “Проверь GitHub Actions после последнего pull request”. FluidAudio prefers matching writing systems among available decoder candidates. This may suppress English terms in Russian mode and cannot distinguish English from other Latin-script languages.
-2. Repeat a 10–30 second phrase across several windows. Compare with Compact off and record the actual badge. Apple Speech is a fallback. With locally enabled typing diagnostics in a debug build, the new script comparison records the raw and final writing systems and translation status. Existing typing logs can contain personal text. Only use synthetic test phrases and keep logs private.
-3. Try 20 turns with swipe between turns and a Russian pack installed. Measure free memory before and after reclaim, capture peak, first and repeated stop-to-text latency, fallback and restart counts. Also switch apps during recovery and check that no recording starts.
-4. Turn Compact off to restore pack inference. Regenerate without the compact flag for the ordinary project.
+1. In Notes say “Сегодня хорошая погода” on Russian, then “The build failed yesterday” on English. Check the Compact Ultra badge and debug probe for ru then en. The preference filters script candidates and may suppress mixed speech.
+2. Repeat a 10–30 second phrase. Try 20 turns with swipe between turns and a Russian pack installed. Compare peak memory, latency and keyboard restarts.
+3. Before setup finishes, try the keyboard. It should show instructions before capture. Verify a failed decode never runs Apple Speech. Check that the original ZvuKey keyboard still works independently.
 
 ## Resource policy
 

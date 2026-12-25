@@ -10,6 +10,9 @@ extension KeyboardParakeetSettings {
 
 /// Only projects with the patched FluidAudio package include this versioned notice.
 nonisolated enum CompactUltraModel {
+    // A build property, independent of user preferences, model files and App Group access.
+    static let personal = included || (Bundle.main.object(forInfoDictionaryKey: "CopeyKeyProfile") as? Bool == true)
+
     static let included = Bundle.main.url(forResource: "CompactUltra-v1", withExtension: "txt") != nil
     static let folder = "compact-ultra-v1"
     static let encoderName = "Folded.mlmodelc"

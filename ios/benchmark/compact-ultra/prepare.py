@@ -84,6 +84,12 @@ def trial_project(spec: str) -> str:
             )
         entry = f"      - path: benchmark/compact-ultra/{NOTICE}\n        buildPhase: resources\n"
         spec = spec.replace(matches[0], matches[0].replace(anchor, entry + anchor))
+    # Only the compact project receives the personal identity and speech policy.
+    if spec.count("CFBundleDisplayName: ZvuKey") != 3:
+        raise ValueError("Check compact product names")
+    spec = spec.replace("CFBundleDisplayName: ZvuKey", "CopeyKeyProfile: true\n        CFBundleDisplayName: CopeyKey")
+    spec = spec.replace("ZvuKey transcribes on this iPhone by default. If you enable remote dictation, your private server sends audio to the provider you choose.", "CopeyKey records your voice for local Ultra dictation.")
+    spec = spec.replace("ZvuKey uses Apple's on-device speech recognition for local dictation.", "CopeyKey uses local Ultra for dictation.")
     return spec
 
 

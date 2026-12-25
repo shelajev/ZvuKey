@@ -51,6 +51,7 @@ final class KeyboardLiveDictation {
     /// Starts live words for a capture at `sampleRate`, or returns nil (today's behaviour)
     /// when neither switch wants them or memory is short.
     static func start(sampleRate: Double, text: LiveDictationText?) -> KeyboardLiveDictation? {
+        guard !CompactUltraModel.personal else { return nil }
         guard let text else { return nil }
         let settings = LiveDictationSettings()
         // Words an earlier keyboard left are another dictation's: never replaced by this one's.

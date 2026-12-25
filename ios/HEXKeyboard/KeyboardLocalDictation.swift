@@ -624,18 +624,22 @@ final class KeyboardLocalDictation {
                        armed: Bool, automatic: Bool) -> String? {
         let log = KeyboardProbeLog.shared
         guard !KeyboardParakeet.shared.compactBusy else { return nil }
+        if CompactUltraModel.personal && !KeyboardParakeet.usesCompactUltra {
+            fail(CompactFailure.setup.instruction, duration: 10)
+            return nil
+        }
         if KeyboardParakeet.usesCompactUltra {
             guard !Self.microphoneInUse else { return nil }
             guard hasMemoryToStart else {
                 KeyboardParakeet.shared.releaseForOtherModel()
-                fail(UserFacingError.Context.microphone.fallback)
+                fail(CompactUltraModel.personal ? CompactFailure.memory.instruction : UserFacingError.Context.microphone.fallback)
                 return nil
             }
         }
         let appAllowed = KeyboardBridge().appMicrophoneAllowed
         guard Self.microphoneAllowed else {
             log.write("start(web\(armed ? ", touch-down" : "")): mic=\(Self.describe(AVAudioApplication.shared.recordPermission)) app=no")
-            fail("Allow the microphone in ZvuKey first")
+            fail(CompactUltraModel.personal ? "Allow the microphone in CopeyKey first" : "Allow the microphone in ZvuKey first")
             return nil
         }
         let jobID = UUID().uuidString
@@ -1391,7 +1395,9 @@ final class KeyboardLocalDictation {
                 }
                 guard let self, !Task.isCancelled,
                       case .transcribing(let currentJob, _, _) = self.session, currentJob.id == jobID else { return }
-                if EmptyCapture.endsQuietly(error) {
+                if let failure = error as? CompactFailure {
+                    self.fail(failure.instruction, duration: 10)
+                } else if EmptyCapture.endsQuietly(error) {
                     self.endQuietly("no speech")
                 } else if job.devLanguage != nil, let failure = error as? GigaAMError,
                           let message = failure.keyboardHint {

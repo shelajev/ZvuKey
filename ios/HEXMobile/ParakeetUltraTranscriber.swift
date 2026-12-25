@@ -3,9 +3,8 @@ import Foundation
 import os
 
 /// Settings › Dictation › Model: Multilingual: Parakeet Ultra (`AsrModelVersion.ultra`) in Hex's
-/// own process, loaded from the shared App Group (`ParakeetUltraModel.directory`). It hears its
-/// 25 languages without being told which, mixed within a sentence, so `languageIdentifier` only
-/// names the dictation language for the steps after it (formatting, lists, cleanup).
+/// own process, loaded from the shared App Group. CopeyKey also uses the keyboard script
+/// preference when decoding. Changing the layout does not require another model load.
 actor ParakeetUltraTranscriber: LocalTranscribing {
     enum TranscriberError: HexDescribedError {
         case notPrepared
@@ -49,7 +48,11 @@ actor ParakeetUltraTranscriber: LocalTranscribing {
     }
 
     nonisolated let engine: DictationEngine = .parakeetUltra
-    let languageIdentifier: String
+    private(set) var languageIdentifier: String
+
+    func usePersonalLanguage(_ language: String) {
+        languageIdentifier = language
+    }
     private var manager: AsrManager?
 
     init(language: String) {
@@ -141,7 +144,11 @@ actor ParakeetUltraTranscriber: LocalTranscribing {
         }
         let decoderLayers = await manager.decoderLayerCount
         var decoderState = TdtDecoderState.make(decoderLayers: decoderLayers)
-        let result = try await manager.transcribe(audioURL, decoderState: &decoderState)
+        let hint = CompactUltraModel.personal
+            ? CompactUltraBudget.hint(LanguageSettings().compactDictationPreference) : nil
+        let result = try await manager.transcribe(
+            audioURL, decoderState: &decoderState, language: hint.flatMap { Language(rawValue: $0) }
+        )
         let text = result.text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else {
             throw TranscriberError.emptyTranscript

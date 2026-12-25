@@ -11,6 +11,15 @@ class ProjectTests(unittest.TestCase):
     def setUp(self):
         self.project = (prepare.IOS / "project.yml").read_text()
 
+    def test_personal_products_keep_their_own_identity(self):
+        spec = prepare.trial_project(self.project)
+        self.assertNotIn("CopeyKeyProfile", self.project)
+        for target, name in [("HEXMobile", "CopeyKey"), ("HEXKeyboard", "CopeyKey Keyboard"), ("HEXWidgets", "CopeyKey")]:
+            body = spec.split(f"\n  {target}:\n    type:", 1)[1].split("    settings:", 1)[0]
+            self.assertIn("CopeyKeyProfile: true", body)
+            self.assertIn(f"CFBundleDisplayName: {name}\n", body)
+        self.assertIn("$(HEX_BUNDLE_ID_PREFIX).dictation", spec)
+
     def test_only_the_intended_targets_receive_the_notice(self):
         extra = "  Other:\n    path: Other\n"
         spec = prepare.trial_project(

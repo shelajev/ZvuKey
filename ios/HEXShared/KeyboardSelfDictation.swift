@@ -101,7 +101,7 @@ nonisolated struct KeyboardSelfDictation {
             return handed.reason
         }
         if KeyboardCaptureAvailability(defaults: defaults).isUnavailable { return .webCapture }
-        if languages.keyboardNeedsHex(now: now) {
+        if !CompactUltraModel.personal, languages.keyboardNeedsHex(now: now) {
             return languages.keyboardLanguageUnavailable ? .languageUnavailable : .speechModel
         }
         if !hasMemoryToStart || Self.simulatesShortMemory(defaults) {

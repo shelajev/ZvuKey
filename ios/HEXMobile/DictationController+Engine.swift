@@ -8,6 +8,11 @@ extension DictationController {
     /// itself, or it would end the same way at every launch: from iOS 26 Apple Speech takes
     /// over where it has the language, before it the on-device recognizer always does.
     func prepareAtLaunch(hasCachedModel: Bool) {
+        if CompactUltraModel.personal {
+            models.ultraGuard.noteLaunch()
+            prepareModel()
+            return
+        }
         let parakeetLoads = models.loadGuard()
         parakeetLoads.noteLaunch()
         if !englishOnly, prepareOptionalEngineAtLaunch() { return }
@@ -81,6 +86,7 @@ extension DictationController {
     /// Once an engine is ready or the 14-language model finishes downloading, loads it beside the
     /// active engine when enabled and supported.
     func syncCohereNano() {
+        guard !CompactUltraModel.personal else { return }
         guard languageSettings.gigaAMChoice() == nil else { return }
         guard models.cohereNano.isEnabled else {
             models.cohereNanoDownload.settle()
@@ -200,6 +206,7 @@ extension DictationController {
     /// loads it beside the engine that dictates, when the experiment wants it and it isn't the
     /// one dictating already.
     func syncMultilingualParakeet() {
+        guard !CompactUltraModel.personal else { return }
         guard languageSettings.gigaAMChoice() == nil else { return }
         guard models.multilingual.isEnabled else {
             multilingualDownload.settle()
@@ -351,6 +358,9 @@ extension DictationController {
         settings: LanguageSettings = LanguageSettings(),
         models: SpeechModelEnvironment = SpeechModelEnvironment()
     ) async -> any LocalTranscribing {
+        if CompactUltraModel.personal {
+            return models.makeUltra(settings.compactDictationPreference ?? "en-US")
+        }
         if settings.englishOnly {
             return await englishTranscriber(settings: settings, models: models)
         }
@@ -388,6 +398,14 @@ extension DictationController {
 
     /// Reuse a ready decoder when the shortcut changes but the model does not.
     func nextTranscriber(_ preset: (any LocalTranscribing)?) async -> any LocalTranscribing {
+        if CompactUltraModel.personal {
+            let language = languageSettings.compactDictationPreference ?? "en-US"
+            if let current = transcriber as? ParakeetUltraTranscriber, isModelReady {
+                await current.usePersonalLanguage(language)
+                return current
+            }
+            return models.makeUltra(language)
+        }
         if let preset { return preset }
         if let current = transcriber as? GigaAMTranscriber, let choice = languageSettings.gigaAMChoice(),
            current.engine == .gigaAM(choice.model) {

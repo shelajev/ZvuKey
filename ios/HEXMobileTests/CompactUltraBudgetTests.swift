@@ -2,6 +2,27 @@
 import XCTest
 
 final class CompactUltraBudgetTests: XCTestCase {
+    @MainActor func testPersonalPresetIsIdempotentAndRepairRestoresLayoutFollowing() throws {
+        let suite = "CopeyKey-" + UUID().uuidString
+        let store = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { store.removePersistentDomain(forName: suite) }
+        let languages = LanguageSettings(defaults: store)
+        languages.setEnglishOnly(true)
+        DictationController.applyPersonalDefaults(store: store)
+        XCTAssertFalse(languages.englishOnly)
+        XCTAssertEqual(languages.keyboardLanguages, [.english, .russian])
+        XCTAssertTrue(languages.dictationFollowsKeyboard)
+        XCTAssertTrue(CompactUltraSettings(defaults: store).isEnabled)
+        XCTAssertTrue(MultilingualParakeetSettings(defaults: store).isEnabled)
+        XCTAssertTrue(KeyboardParakeetSettings(defaults: store).isEnabled)
+        XCTAssertFalse(LiveDictationSettings(defaults: store).wantsLiveWords)
+        languages.dictationFollowsKeyboard = false
+        DictationController.applyPersonalDefaults(store: store)
+        XCTAssertFalse(languages.dictationFollowsKeyboard)
+        DictationController.applyPersonalDefaults(force: true, store: store)
+        XCTAssertTrue(languages.dictationFollowsKeyboard)
+    }
+
     func testCompactScriptFollowsTheSpaceBarOnlyWhenEnabled() throws {
         let suite = "CompactLanguage-" + UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))

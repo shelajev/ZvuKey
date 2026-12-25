@@ -52,6 +52,10 @@ final class CompactUltraDownload {
                         self.progress = max(current, fraction)
                     }
                 }
+                if CompactUltraModel.personal, !Task.isCancelled,
+                   CompactUltraModel.installedEncoder(in: installer.root) != nil {
+                    settings.isEnabled = true
+                }
             } catch {
                 guard !Task.isCancelled else { return }
                 switch error {
@@ -63,7 +67,7 @@ final class CompactUltraDownload {
                     message = String(localized: "Download interrupted. Check your connection and try again.")
                 default:
                     message = String(localized:
-                        "This iPhone couldn’t prepare Compact Ultra. Standard dictation is unchanged.")
+                        "Compact Ultra could not load. Check storage and retry on Wi-Fi.")
                 }
             }
         }
@@ -282,5 +286,99 @@ struct CompactUltraPage: View {
             .font(.subheadline)
             .foregroundStyle(HexTheme.textBase)
             .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+
+extension DictationController {
+    /// Seed the private App Group once. A deliberate repair reapplies the preset.
+    static func applyPersonalDefaults(force: Bool = false, store: UserDefaults? = KeyboardBridge.sharedDefaults) {
+        guard let store else { return }
+        let key = "copeyKey.profile.v1"
+        guard force || !store.bool(forKey: key) else { return }
+        let languages = LanguageSettings(defaults: store)
+        languages.gigaAMModel = nil
+        languages.dictationLanguage = nil
+        languages.keyboardLanguages = [.english, .russian]
+        languages.dictationFollowsKeyboard = true
+        languages.clearKeyboardNeedsHex()
+        FullKeyboardSettings(defaults: store).isEnabled = true
+        FullKeyboardSettings(defaults: store).swipeTyping = true
+        TwoLanguageDictationSettings(defaults: store).isEnabled = false
+        CohereNanoSettings(defaults: store).isEnabled = false
+        DictationTranslationSettings(defaults: store).isEnabled = false
+        LiveDictationSettings(defaults: store).showsPreview = false
+        LiveDictationSettings(defaults: store).typesIntoField = false
+        KeyboardParakeetSettings(defaults: store).isEnabled = true
+        MultilingualParakeetSettings(defaults: store).isEnabled = true
+        CompactUltraSettings(defaults: store).isEnabled = true
+        store.set(true, forKey: key)
+    }
+
+    func preparePersonalEncoder() {
+        let compact = CompactUltraDownload.shared
+        compact.refresh()
+        if compact.installed {
+            compact.setEnabled(true)
+        } else if compact.message == nil {
+            compact.start(cellular: false)
+        }
+    }
+
+    func repairPersonalUltra() {
+        guard CompactUltraModel.personal, !isRecording, phase != .transcribing,
+              phase != .preparingModel, phase != .requestingPermission else { return }
+        Self.applyPersonalDefaults(force: true)
+        models.ultraGuard.forget()
+        KeyboardParakeetKillGuard.forget()
+        let keyboard = KeyboardParakeetSettings()
+        keyboard.purgesCompiled = true
+        keyboard.setKeyboardState(nil)
+        if models.isUltraDownloaded {
+            let compact = CompactUltraDownload.shared
+            compact.refresh()
+            if !compact.installed { compact.start(cellular: false) }
+        }
+        prepareModel()
+    }
+}
+
+struct PersonalUltraCard: View {
+    let dictation: DictationController
+    private let compact = CompactUltraDownload.shared
+
+    var body: some View {
+        SettingsCard {
+            VStack(alignment: .leading, spacing: 10) {
+                Text("Compact Ultra · English + Русский").font(.headline)
+                Text("Swipe the space bar to switch dictation. No Apple Speech fallback.")
+                if !dictation.models.isUltraDownloaded {
+                    switch dictation.multilingualDownload.state {
+                    case .failed(let reason): Text(verbatim: reason)
+                    case .downloading(let bytes), .waiting(let bytes, _):
+                        ProgressView(value: Double(bytes), total: Double(max(1, dictation.multilingualDownload.total)))
+                    case .waitingForWiFi: Text("Connect to Wi-Fi to continue.")
+                    default: Text("Set up on Wi-Fi. Both downloads total about 1.24 GB.")
+                    }
+                } else if let progress = compact.progress {
+                    ProgressView(value: progress) { Text("Preparing keyboard encoder") }
+                } else if let message = compact.message {
+                    Text(verbatim: message)
+                } else if compact.installed && compact.enabled {
+                    Text("Keyboard encoder installed. Switch keyboards and back to retry.")
+                } else {
+                    Text("Finish keyboard setup on Wi-Fi.")
+                }
+                if case .failed(let message) = dictation.phase { Text(verbatim: message) }
+                Button("Repair Compact Ultra") { dictation.repairPersonalUltra() }
+                    .disabled(compact.progress != nil || dictation.isRecording ||
+                              dictation.phase == .preparingModel || dictation.phase == .transcribing ||
+                              dictation.phase == .requestingPermission)
+                Text("Restores English and Russian, resets failed loads and downloads missing files on Wi-Fi.")
+                    .font(.footnote)
+            }
+            .padding()
+        }
+        .onAppear { compact.refresh() }
     }
 }

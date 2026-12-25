@@ -47,6 +47,7 @@ final class KeyboardSpeechPreparation {
 
     /// Checks, and downloads if needed. Runs once unless "retry" (after a failure).
     func start(retry: Bool = false, recheck: Bool = false, appEngine: @escaping @MainActor () -> DictationEngine) {
+        if CompactUltraModel.personal { state = .followsApp; return }
         guard !OnboardingFixture.isSnapshot else { return }
         if task != nil, !retry, !recheck { return }
         if retry, !recheck, isReady { return }

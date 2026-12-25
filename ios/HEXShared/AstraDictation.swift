@@ -308,6 +308,7 @@ extension AstraDictation {
 
     var isEnabled: Bool {
         get {
+            guard !CompactUltraModel.personal else { return false }
             guard relay != nil, let defaults else { return false }
             if defaults.object(forKey: Self.choiceKey) == nil {
                 return defaults.bool(forKey: Self.key) // Existing Astra installations.

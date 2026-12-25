@@ -64,7 +64,7 @@ class ProjectTests(unittest.TestCase):
                 self.assertEqual(call.kwargs["env"]["JEX_BUNDLE_ID"], self.prefix)
             self.assertEqual(json.loads(self.profile.read_text())["shared"], not extra)
 
-    def test_compact_is_explicit_requires_staging_and_keeps_normal_profile(self):
+    def test_compact_requires_staging_and_persists_on_regeneration(self):
         with self.assertRaises(SystemExit):
             self.invoke(*self.args, "--compact-ultra")
         (personal.IOS / "compact-personal-group.yml").touch()
@@ -82,7 +82,10 @@ class ProjectTests(unittest.TestCase):
             self.generate.call_args.args[0][-1], "compact-personal-group.yml"
         )
         self.invoke()
-        self.assertEqual(self.generate.call_args.args[0][-1], "personal-group.yml")
+        self.assertEqual(self.generate.call_args.args[0][-1], "compact-personal-group.yml")
+        (personal.IOS / "compact-personal-group.yml").unlink()
+        with self.assertRaises(SystemExit):
+            self.invoke()
 
     def test_invalid_inputs_never_reach_xcodegen(self):
         with self.assertRaises(SystemExit):

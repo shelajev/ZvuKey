@@ -44,6 +44,8 @@ def options(args):
                 "First run needs --team TEAM_ID and --bundle-id YOUR_PREFIX."
             )
         saved = json.loads(PROFILE.read_text(encoding="utf-8"))
+        if isinstance(saved, dict) and saved.pop("compact", False) is True:
+            args.compact_ultra = True
         if not isinstance(saved, dict) or set(saved) != {"team", "bundle_id", "shared"}:
             raise ValueError(
                 "Invalid project settings. Run again with --team and --bundle-id."
@@ -113,6 +115,8 @@ def main():
         with tempfile.NamedTemporaryFile(
             mode="w", dir=LOCAL, delete=False, encoding="utf-8"
         ) as output:
+            if args.compact_ultra:
+                profile["compact"] = True
             json.dump(profile, output)
             output.write("\n")
         os.replace(output.name, PROFILE)

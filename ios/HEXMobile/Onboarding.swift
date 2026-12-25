@@ -63,6 +63,26 @@ struct OnboardingModel: Equatable {
         case .checking: .starting
         }
         stage = Self.combine(app, keys)
+        if CompactUltraModel.personal {
+            let compact = CompactUltraDownload.shared
+            if !dictation.models.isUltraDownloaded {
+                switch dictation.multilingualDownload.state {
+                case .failed(let message): stage = .failed(message)
+                case .waitingForWiFi: stage = .failed("Connect to Wi-Fi and retry Ultra setup.")
+                case .downloading(let bytes), .waiting(let bytes, _):
+                    stage = .downloading(Double(bytes) / Double(max(1, dictation.multilingualDownload.total)))
+                    detail = "Downloading shared Ultra files"
+                default: stage = .starting
+                }
+            } else if let error = compact.message {
+                stage = .failed(error)
+            } else if let progress = compact.progress {
+                stage = .downloading(progress)
+                detail = "Downloading Compact Ultra for the keyboard"
+            } else if !compact.installed && dictation.isModelReady {
+                stage = .failed("Retry Compact Ultra setup on Wi-Fi.")
+            }
+        }
         downloads = dictation.engineDownloads
         keyboardDictates = keyboard.state == .ready
         let id: String
@@ -231,6 +251,10 @@ struct OnboardingView: View {
 
     private func retryModel() {
         guard !OnboardingFixture.isSnapshot else { return }
+        if CompactUltraModel.personal {
+            dictation.repairPersonalUltra()
+            return
+        }
         if !dictation.isModelReady {
             dictation.prepareModel()
         }
