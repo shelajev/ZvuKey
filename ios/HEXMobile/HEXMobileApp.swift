@@ -4,7 +4,7 @@ import UIKit
 @main
 struct HEXMobileApp: App {
     @Environment(\.scenePhase) private var scenePhase
-    @State private var dictation = DictationController.shared
+    private var dictation: DictationController { DictationController.shared }
     @State private var openedFromKeyboard = Self.initialOpenedFromKeyboard
     @State private var showSetup = SettingsSnapshotFixture.showsSetupSheet
     @State private var openPage: SettingsPage?
@@ -12,6 +12,9 @@ struct HEXMobileApp: App {
     @State private var homeRequests = 0
 
     init() {
+        if CompactUltraModel.personal, ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil {
+            DictationController.applyPersonalDefaults()
+        }
         TypingLogSettings().turnOffOnce()
         RetiredLabs.applyOnce()
         #if DEBUG
@@ -68,6 +71,8 @@ struct HEXMobileApp: App {
         WindowGroup {
             if ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil {
                 Color.clear
+            } else if CompactUltraModel.personal {
+                CopeyKeySetup()
             } else {
                 #if DEBUG
                 if Self.hasDebugSnapshotScene {

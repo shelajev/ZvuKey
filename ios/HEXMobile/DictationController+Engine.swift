@@ -8,11 +8,7 @@ extension DictationController {
     /// itself, or it would end the same way at every launch: from iOS 26 Apple Speech takes
     /// over where it has the language, before it the on-device recognizer always does.
     func prepareAtLaunch(hasCachedModel: Bool) {
-        if CompactUltraModel.personal {
-            models.ultraGuard.noteLaunch()
-            prepareModel()
-            return
-        }
+        guard !CompactUltraModel.personal else { return }
         let parakeetLoads = models.loadGuard()
         parakeetLoads.noteLaunch()
         if !englishOnly, prepareOptionalEngineAtLaunch() { return }
@@ -187,6 +183,7 @@ extension DictationController {
     /// iPhone, whatever engine is getting ready meanwhile; off Wi-Fi without Use mobile data it
     /// waits for Wi-Fi (`SpeechModelDownloadNetwork`).
     func startMultilingualDownloadIfWanted() {
+        guard !CompactUltraModel.personal else { return }
         guard languageSettings.gigaAMChoice() == nil else { return }
         // Memory left only matters for a load, not a download.
         guard models.chosenUltraLanguage(languageSettings, ignoringMemory: true) != nil,
@@ -304,6 +301,7 @@ extension DictationController {
     /// Try again beside the multilingual model's status: lets a set-aside load try again, and
     /// picks up the download from what's on disk.
     func retryMultilingualParakeet() {
+        guard !CompactUltraModel.personal else { return }
         models.ultraGuard.forget()
         multilingualDownload.settle()
         if models.isUltraDownloaded {

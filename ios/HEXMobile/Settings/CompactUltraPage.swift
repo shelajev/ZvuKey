@@ -1,4 +1,5 @@
 import SwiftUI
+import AVFAudio
 
 @MainActor @Observable
 final class CompactUltraDownload {
@@ -22,6 +23,7 @@ final class CompactUltraDownload {
 
     func refresh() {
         installed = CompactUltraModel.installedEncoder(in: installer.root) != nil
+            && (!CompactUltraModel.personal || installer.hasSupport)
         hasFiles = [installer.target, installer.staging].contains { FileManager.default.fileExists(atPath: $0.path) }
         enabled = settings.isEnabled
     }
@@ -32,8 +34,8 @@ final class CompactUltraDownload {
         refresh()
     }
 
-    func start(cellular: Bool) {
-        guard task == nil, !installed else { return }
+    func start(cellular: Bool, repair: Bool = false) {
+        guard task == nil, !installed || repair else { return }
         setEnabled(false)
         message = nil
         progress = 0
@@ -46,16 +48,24 @@ final class CompactUltraDownload {
                 refresh()
             }
             do {
-                try await installer.download(cellular: cellular) { [weak self] fraction in
+                let report: @Sendable (Double) -> Void = { [weak self] fraction in
                     Task { @MainActor in
                         guard let self, self.generation == id, let current = self.progress else { return }
                         self.progress = max(current, fraction)
                     }
                 }
-                if CompactUltraModel.personal, !Task.isCancelled,
-                   CompactUltraModel.installedEncoder(in: installer.root) != nil {
-                    settings.isEnabled = true
+                let needsEncoder = CompactUltraModel.installedEncoder(in: installer.root) == nil
+                let split = CompactUltraModel.personal ? (needsEncoder ? 0.058 : 1.0) : 0
+                if CompactUltraModel.personal {
+                    SpeechModelStore.prepareRoot()
+                    try await installer.installSupport(cellular: cellular) { report(split * $0) }
                 }
+                if needsEncoder {
+                    try await installer.download(cellular: cellular) { report(split + (1 - split) * $0) }
+                }
+                try Task.checkCancellation()
+                refresh()
+                if CompactUltraModel.personal && installed { settings.isEnabled = true }
             } catch {
                 guard !Task.isCancelled else { return }
                 switch error {
@@ -315,70 +325,116 @@ extension DictationController {
         store.set(true, forKey: key)
     }
 
-    func preparePersonalEncoder() {
-        let compact = CompactUltraDownload.shared
-        compact.refresh()
-        if compact.installed {
-            compact.setEnabled(true)
-        } else if compact.message == nil {
-            compact.start(cellular: false)
-        }
-    }
-
     func repairPersonalUltra() {
-        guard CompactUltraModel.personal, !isRecording, phase != .transcribing,
-              phase != .preparingModel, phase != .requestingPermission else { return }
+        guard CompactUltraModel.personal else { return }
         Self.applyPersonalDefaults(force: true)
-        models.ultraGuard.forget()
         KeyboardParakeetKillGuard.forget()
         let keyboard = KeyboardParakeetSettings()
         keyboard.purgesCompiled = true
         keyboard.setKeyboardState(nil)
-        if models.isUltraDownloaded {
-            let compact = CompactUltraDownload.shared
-            compact.refresh()
-            if !compact.installed { compact.start(cellular: false) }
+        CompactUltraDownload.shared.start(cellular: false, repair: true)
+    }
+}
+
+/// The app only manages keyboard assets and permissions. No microphone session
+/// or speech recognizer runs here, including when a legacy handoff URL arrives.
+struct CopeyKeySetup: View {
+    @State private var monitor = KeyboardSetupMonitor()
+    @Environment(\.scenePhase) private var phase
+    @Environment(\.openURL) private var openURL
+    @State private var oldEncoder = false
+    @State private var removalFailed = false
+    private let compact = CompactUltraDownload.shared
+
+    private var legacy: URL { SpeechModelStore.parakeetUltra.appendingPathComponent("Encoder.mlmodelc") }
+    private var shared: Bool {
+        FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: KeyboardBridge.appGroup) != nil
+    }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section("Keyboard dictation") {
+                    if shared {
+                        PersonalUltraCard()
+                    } else {
+                        Text("Shared storage unavailable. Check the App Group on both targets in Xcode.")
+                    }
+                }
+                Section("Access") {
+                    if monitor.microphone == .granted {
+                        Label("Microphone allowed", systemImage: "checkmark.circle")
+                    } else if monitor.microphone == .undetermined {
+                        Button("Allow microphone") { monitor.requestMicrophone() }
+                    } else {
+                        Text("Allow microphone access in Settings.")
+                    }
+                    if monitor.keyboardReady {
+                        Label("Full Access confirmed", systemImage: "checkmark.circle")
+                    } else {
+                        Text("Add CopeyKey Keyboard and turn on Allow Full Access. Switch to it in Notes to confirm.")
+                    }
+                    Button("Open iPhone Settings") {
+                        if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
+                    }
+                }
+                Section("Keyboard") {
+                    NavigationLink("Languages") { KeyboardLanguagesPage() }
+                    NavigationLink("Typing and swipe") { KeyboardSettingsPage(fullAccessOn: monitor.fullAccessOn) }
+                    Text("Swipe the space bar to switch English and Russian. Tap the microphone in the keyboard to dictate.")
+                }
+                if oldEncoder && compact.installed && compact.progress == nil {
+                    Section("Storage") {
+                        Button("Remove unused standard encoder", role: .destructive) {
+                            do {
+                                try FileManager.default.removeItem(at: legacy)
+                                SpeechModelStore.clearComplete(SpeechModelStore.parakeetUltra)
+                                oldEncoder = false
+                            } catch { removalFailed = true }
+                        }
+                        Text("Keeps Compact Ultra and all your keyboard settings.")
+                        if removalFailed { Text("Could not remove the old encoder. Try again.") }
+                    }
+                }
+            }
+            .navigationTitle("CopeyKey")
+            .onChange(of: phase, initial: true) { _, value in
+                guard value == .active, shared else { return }
+                monitor.refresh()
+                oldEncoder = FileManager.default.fileExists(atPath: legacy.path)
+                compact.refresh()
+                if compact.installed {
+                    compact.setEnabled(true)
+                } else if compact.message == nil {
+                    compact.start(cellular: false)
+                }
+            }
         }
-        prepareModel()
     }
 }
 
 struct PersonalUltraCard: View {
-    let dictation: DictationController
     private let compact = CompactUltraDownload.shared
 
     var body: some View {
-        SettingsCard {
-            VStack(alignment: .leading, spacing: 10) {
-                Text("Compact Ultra · English + Русский").font(.headline)
-                Text("Swipe the space bar to switch dictation. No Apple Speech fallback.")
-                if !dictation.models.isUltraDownloaded {
-                    switch dictation.multilingualDownload.state {
-                    case .failed(let reason): Text(verbatim: reason)
-                    case .downloading(let bytes), .waiting(let bytes, _):
-                        ProgressView(value: Double(bytes), total: Double(max(1, dictation.multilingualDownload.total)))
-                    case .waitingForWiFi: Text("Connect to Wi-Fi to continue.")
-                    default: Text("Set up on Wi-Fi. Both downloads total about 1.24 GB.")
-                    }
-                } else if let progress = compact.progress {
-                    ProgressView(value: progress) { Text("Preparing keyboard encoder") }
-                } else if let message = compact.message {
-                    Text(verbatim: message)
-                } else if compact.installed && compact.enabled {
-                    Text("Keyboard encoder installed. Switch keyboards and back to retry.")
-                } else {
-                    Text("Finish keyboard setup on Wi-Fi.")
-                }
-                if case .failed(let message) = dictation.phase { Text(verbatim: message) }
-                Button("Repair Compact Ultra") { dictation.repairPersonalUltra() }
-                    .disabled(compact.progress != nil || dictation.isRecording ||
-                              dictation.phase == .preparingModel || dictation.phase == .transcribing ||
-                              dictation.phase == .requestingPermission)
-                Text("Restores English and Russian, resets failed loads and downloads missing files on Wi-Fi.")
-                    .font(.footnote)
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Compact Ultra").font(.headline)
+            if let progress = compact.progress {
+                ProgressView(value: progress)
+                Text(progress >= 1 ? "Verifying and preparing the encoder…" : "Preparing keyboard files on Wi-Fi…")
+            } else if let message = compact.message {
+                Text(verbatim: message)
+            } else if compact.installed && compact.enabled {
+                Label("Ready for the keyboard", systemImage: "checkmark.circle")
+            } else {
+                Text("Connect to Wi-Fi. A fresh setup downloads about 642 MB.")
             }
-            .padding()
+            Button("Repair Compact Ultra") {
+                DictationController.shared.repairPersonalUltra()
+            }
+            .disabled(compact.progress != nil)
+            Text("Repair restores English and Russian and resets failed keyboard loads. Switch keyboards and back to retry.")
+                .font(.footnote).foregroundStyle(.secondary)
         }
-        .onAppear { compact.refresh() }
     }
 }

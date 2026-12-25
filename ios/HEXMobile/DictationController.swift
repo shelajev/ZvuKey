@@ -11,7 +11,7 @@ final class DictationController {
         let run = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil
         if run && CompactUltraModel.personal { applyPersonalDefaults() }
         return DictationController(
-            autoPrepareOnInit: run,
+            autoPrepareOnInit: run && !CompactUltraModel.personal,
             deferSpeech: OnboardingProgress.defersSpeech(page: OnboardingProgress.launchPage),
             cleaner: CompactUltraModel.personal ? nil : AppleIntelligenceCleaner()
         )
@@ -744,6 +744,7 @@ final class DictationController {
         astraContext: AstraContext? = nil,
         copyToPasteboard: Bool = false
     ) {
+        guard !CompactUltraModel.personal else { return }
         guard !capture.isRecording else { return }
         if let keyboardJobID, keyboardJobID == capture.keyboardJobID {
             return

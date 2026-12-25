@@ -77,20 +77,8 @@ extension DictationController {
     /// `fallbacksLeft` bounds how often Automatic moves on to another language after one
     /// whose model won't install here; each move sets a language aside, so it can't loop.
     func prepareModel(fallbacksLeft: Int = 2, candidate preset: (any LocalTranscribing)? = nil) {
+        guard !CompactUltraModel.personal else { return }
         didRequestSpeech()
-        if CompactUltraModel.personal {
-            engine = .parakeetUltra
-            guard models.isUltraDownloaded else {
-                downloadNetwork.watch()
-                multilingualDownload.start()
-                return
-            }
-            preparePersonalEncoder()
-            guard !models.ultraGuard.lastLoadWasInterrupted else {
-                failModel("Ultra paused after an interrupted load. Open Dictation → Repair Compact Ultra.")
-                return
-            }
-        }
         discardIncompatibleTranscriber(replacing: preset != nil)
         preparedEngineSettings = engineSettings()
         modelPrepGeneration &+= 1

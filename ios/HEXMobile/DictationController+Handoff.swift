@@ -4,6 +4,7 @@ extension DictationController {
     // MARK: - Keyboard Launch
 
     func handleKeyboardLaunch(_ request: KeyboardLaunchRequest) {
+        guard !CompactUltraModel.personal else { return }
         if request.opensPage {
             return
         }
@@ -88,6 +89,7 @@ extension DictationController {
     }
 
     func requestWarmSession() {
+        guard !CompactUltraModel.personal else { return }
         pendingHandoff = PendingKeyboardHandoff(
             jobID: nil,
             style: style,
@@ -97,6 +99,7 @@ extension DictationController {
     }
 
     func activateWarmSessionAndRunHandoff() {
+        guard !CompactUltraModel.personal else { return }
         guard phase == .ready else { return }
         let handoff = pendingHandoff
         pendingHandoff = nil

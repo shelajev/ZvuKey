@@ -1,6 +1,6 @@
 # CopeyKey · personal iPhone build
 
-CopeyKey keeps swipe typing and defaults to English and Russian. Switch languages by swiping the space bar. Compact Ultra is the only keyboard recognizer. The host app uses regular Ultra. Apple Speech fallback, live Apple transcription, Apple Intelligence cleanup and remote dictation are disabled in this profile.
+CopeyKey keeps swipe typing and defaults to English and Russian. Switch languages by swiping the space bar. Compact Ultra is the only keyboard recognizer. The app handles installation, repair and keyboard settings only. Apple Speech fallback, live Apple transcription, Apple Intelligence cleanup and remote dictation are disabled in this profile.
 
 ## Try it on a Mac
 
@@ -18,7 +18,9 @@ open HEXMobile.xcodeproj
 
 Select **HEXMobile** and the phone, then Run. The installed names are **CopeyKey** and **CopeyKey Keyboard**. Some inherited copy still says ZvuKey. After the first generation, `python3 scripts/personal-project.py` remembers the Compact project and signing choices. Restage after changes to the generator or FluidAudio patch.
 
-Choose dictation setup on Wi-Fi. Allow the microphone, add CopeyKey Keyboard and enable Full Access. Keep about 3 GB free during setup. The app downloads shared Ultra (~632 MB) and the folded encoder (~605 MB) and enables it after verification. No English V2 download is required. In Settings → Dictation, **Repair Compact Ultra** reapplies the preset, clears failed-load flags and retries missing downloads. Switch keyboards and back before dictating again. If memory is still low, use the app. A failed recording is not guaranteed to be recoverable.
+Open CopeyKey on Wi-Fi. Allow the microphone, add CopeyKey Keyboard and enable Full Access. Leave about 3 GB free during installation. A clean install transfers **642,238,370 bytes** of model assets. The folded encoder ZIP is 605,290,144 bytes. The remaining 36,948,226 bytes comprise the preprocessor, decoder, joint network and vocabulary from FluidInference/parakeet-ultra-coreml at revision `95eaa59a39d4394f047a4dc5cce480388a60d1b6`. The app verifies each file and publishes a separate completion marker. Standard Ultra and English V2 are unnecessary.
+
+Upgrade in place to reuse a verified Compact encoder and matching support files. After setup, **Remove unused standard encoder** appears if the old encoder is still present. **Repair Compact Ultra** reapplies the preset, clears failed-load flags and rechecks the support files. Switch keyboards and back before dictating again. A failed recording is not guaranteed to be recoverable.
 
 ## Phone checks
 
@@ -31,6 +33,6 @@ Choose dictation setup on Wi-Fi. Allow the microphone, add CopeyKey Keyboard and
 - A memory-blocked route tries to reclaim idle resources before the final recheck. The keyboard waits for queued typing-model cleanup, releases an idle Compact manager and samples again after a short settle. It never schedules a recording on its own. Repeated polls cannot continuously purge caches.
 - In the constrained keyboard, downloaded Russian grammar and punctuation inference pause while Compact is enabled. Built-in rules stay available. The next compact decode waits for earlier synchronous checks to finish. The main app keeps its normal behavior.
 - Retention needs at least 40 MiB free, the observed capture cost plus 12 MiB reserve, no recent pressure and no enabled English spelling review competing for the typing decoder. Files sitting on disk alone do not force a reload.
-- The recording view already uses UIKit. The keyboard requests 10 Hz instead of 30 Hz in low memory mode. Advanced formatting, review, live words and vocabulary remain accessible in one expandable group.
+- The recording view already uses UIKit. The keyboard requests 10 Hz instead of 30 Hz in low memory mode. The setup screen keeps language and typing settings available.
 
 The branch keeps the released 8-bit encoder. In a Linux simulation of the exported graphs with a reference frontend and greedy decoder, 25 complete public FLEURS test clips up to 4.8 s yielded 13 word edits for 8-bit and 15 for mixed 4/6-bit over 277 words. Only five clips were Russian. The weight files were 604,712,064 and 346,725,504 bytes. These figures do not measure iPhone RAM, latency or bilingual accuracy. No weights or recordings are checked in.

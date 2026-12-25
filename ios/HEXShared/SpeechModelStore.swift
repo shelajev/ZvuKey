@@ -34,8 +34,12 @@ nonisolated enum SpeechModelStore {
     /// The App Group folder the keyboard loads Parakeet Ultra from: `parakeet-ultra` once
     /// downloaded or moved there, or a complete `parakeet-ultra-coreml-95eaa59` folder from
     /// 0.15.5 before the host app has opened to rename it.
+    static func keyboardSupport(in root: URL) -> URL {
+        root.appendingPathComponent("compact-support-95eaa59-v1", isDirectory: true)
+    }
+
     static var availableParakeetUltra: URL {
-        availableParakeetUltra(in: root)
+        CompactUltraModel.personal ? keyboardSupport(in: root) : availableParakeetUltra(in: root)
     }
 
     static func availableParakeetUltra(in speechModelsRoot: URL) -> URL {

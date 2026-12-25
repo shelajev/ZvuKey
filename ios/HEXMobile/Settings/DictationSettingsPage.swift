@@ -227,7 +227,7 @@ struct DictationSettingsPage: View {
         SettingsPageScaffold(title: "Dictation", startsAt: opensAtSpeechModel ? Self.speechModelRow : nil) {
             SettingsSectionHeader(title: "Speech model")
             if CompactUltraModel.personal {
-                PersonalUltraCard(dictation: dictation).id(Self.speechModelRow)
+                PersonalUltraCard().id(Self.speechModelRow)
             } else {
                 SpeechModelSummary(dictation: dictation, refresh: revision) { showsModels = true }
             }

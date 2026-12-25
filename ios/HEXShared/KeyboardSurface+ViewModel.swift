@@ -81,7 +81,7 @@ nonisolated enum KeyboardDictationBlock: Equatable, Sendable {
         case .languageUnavailable(let language):
             String(localized: "\(SpeechModelUnavailable.interfaceName(language)) isn't available on this iPhone yet")
         case .memory:
-            String(localized: "Not enough memory to dictate here")
+            CompactUltraModel.personal ? "Low memory. Switch keyboards and back." : String(localized: "Not enough memory to dictate here")
         case .setUp:
             String(localized: "Finish setting up ZvuKey to dictate")
         case .webCapture:
@@ -91,6 +91,7 @@ nonisolated enum KeyboardDictationBlock: Equatable, Sendable {
 
     /// Whether the line offers Open Hex: where Hex can do what it says.
     var opensHex: Bool {
+        if CompactUltraModel.personal { return false }
         if case .languageUnavailable = self { return false }
         return true
     }
@@ -191,8 +192,8 @@ final class KeyboardViewModel: ObservableObject {
     var route: DictationRoute {
         DictationRoute.resolve(
             hasFullAccess: hasFullAccess,
-            isModelInstalled: isModelInstalled,
-            isWarmAvailable: isWarmAvailable,
+            isModelInstalled: CompactUltraModel.personal || isModelInstalled,
+            isWarmAvailable: !CompactUltraModel.personal && isWarmAvailable,
             localAvailable: onLocalDictateTap != nil,
             opensHexReason: opensHexReason
         )

@@ -1,5 +1,6 @@
 """Check the opt-in overlay without Xcode, credentials or a model download."""
 
+import re
 import tempfile
 import unittest
 from pathlib import Path
@@ -10,6 +11,16 @@ import prepare
 class ProjectTests(unittest.TestCase):
     def setUp(self):
         self.project = (prepare.IOS / "project.yml").read_text()
+
+    def test_keyboard_download_manifest_excludes_standard_encoder(self):
+        source = (prepare.IOS / "HEXMobile/CompactUltraInstaller.swift").read_text()
+        pins = re.findall(r'\("([^"]+)", ModelFilePin\(bytes: (\d+), sha256: "[a-f0-9]{64}"\)\)', source)
+        expected = {"parakeet_vocab.json", "Preprocessor.mlmodelc/metadata.json"}
+        for model in ["Preprocessor", "Decoder", "JointDecisionv3"]:
+            for name in ["analytics/coremldata.bin", "coremldata.bin", "model.mil", "weights/weight.bin"]:
+                expected.add(f"{model}.mlmodelc/{name}")
+        self.assertEqual({name for name, _ in pins}, expected)
+        self.assertEqual(sum(int(size) for _, size in pins), 36_948_226)
 
     def test_personal_products_keep_their_own_identity(self):
         spec = prepare.trial_project(self.project)

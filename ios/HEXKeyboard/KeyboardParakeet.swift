@@ -658,11 +658,11 @@ nonisolated enum CompactFailure: Error {
 
     var instruction: String {
         switch self {
-        case .setup: "Open CopeyKey → Dictation → Repair Compact Ultra."
-        case .memory: "Low memory. Switch keyboards and back, or dictate in CopeyKey."
-        case .duration: "Try a shorter clip or dictate in CopeyKey."
+        case .setup: "Open CopeyKey → Repair Compact Ultra."
+        case .memory: "Low memory. Switch keyboards and back, then retry."
+        case .duration: "Try a shorter recording in the keyboard."
         case .silent: "No words heard. Check the layout and try again."
-        case .unavailable: "Ultra stopped. Open CopeyKey → Dictation → Repair Compact Ultra."
+        case .unavailable: "Ultra stopped. Open CopeyKey → Repair Compact Ultra."
         }
     }
 }
