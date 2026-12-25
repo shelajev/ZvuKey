@@ -52,6 +52,23 @@ final class KeyboardLayoutTests: XCTestCase {
         return layouts
     }
 
+    func testLargePhoneRowCentersAndTouchTargets() {
+        for version in [26, 27] {
+            KeyboardLanguage.systemMajorVersion = version
+            for language in [KeyboardLanguage.english, .russian] {
+                let board = KeyboardLayout(width: 428, showsEmoji: true, language: language, phoneSize: .large)
+                let standard: CGFloat = version == 26 ? 270 : 272
+                XCTAssertEqual(board.totalHeight, standard - (CompactUltraModel.personal ? 17 : 0))
+                XCTAssertEqual(board.totalHeight, KeyboardLayout.height(for: .portrait, phoneSize: .large))
+                for key in board.keys where (0...3).contains(key.row) {
+                    let center = CGPoint(x: key.frame.midX, y: key.frame.midY)
+                    XCTAssertEqual(board.hitTest(center)?.kind, key.kind)
+                    if key.row < 3 { XCTAssertGreaterThanOrEqual(key.hitFrame.height, 44) }
+                }
+            }
+        }
+    }
+
     func testPortraitHeightFollowsApplesKeyPlaneAndLandscapeIs204Points() {
         for width in portraitWidths {
             XCTAssertEqual(KeyboardLayout(width: width).totalHeight, 253, "width \(width)")
@@ -61,7 +78,7 @@ final class KeyboardLayoutTests: XCTestCase {
         // (Air, Pro Max). Each is Apple's keyboard's height above iOS's globe band.
         XCTAssertEqual(KeyboardLayout.height(for: .portrait), 253)
         XCTAssertEqual(KeyboardLayout.height(for: .portrait, phoneSize: .homeButton), 260)
-        XCTAssertEqual(KeyboardLayout.height(for: .portrait, phoneSize: .large), 272)
+        XCTAssertEqual(KeyboardLayout.height(for: .portrait, phoneSize: .large), CompactUltraModel.personal ? 255 : 272)
         XCTAssertEqual(KeyboardLayout.height(for: .landscape), 204)
         XCTAssertEqual(KeyboardPhoneSize.current(screenSize: CGSize(width: 375, height: 667)), .homeButton)
         XCTAssertEqual(KeyboardPhoneSize.current(screenSize: CGSize(width: 402, height: 874)), .regular)
@@ -413,8 +430,8 @@ final class KeyboardLayoutTests: XCTestCase {
         let q = proMax.key(.character("q"))!
         XCTAssertEqual(q.frame.minX, 6.5, accuracy: 0.001)
         XCTAssertEqual(q.frame.minY, 52, accuracy: 0.001)
-        XCTAssertEqual(q.frame.height, 45)
-        XCTAssertEqual(proMax.key(.character("a"))!.frame.minY - q.frame.minY, 56, accuracy: 0.001)
+        XCTAssertEqual(q.frame.height, CompactUltraModel.personal ? 43 : 45)
+        XCTAssertEqual(proMax.key(.character("a"))!.frame.minY - q.frame.minY, CompactUltraModel.personal ? 51 : 56, accuracy: 0.001)
         XCTAssertEqual(proMax.totalHeight - proMax.key(.space)!.frame.maxY, 7, accuracy: 0.001)
         // Shift 6.67 to 56.67 pt and delete 383.33 to 433.67 pt on Apple's Pro Max.
         XCTAssertEqual(proMax.key(.shift)!.frame.maxX, 56.67, accuracy: 0.34)

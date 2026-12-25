@@ -292,7 +292,10 @@ nonisolated struct KeyboardMetrics: Equatable, Sendable {
             )
         case .large:
             return KeyboardMetrics(
-                side: 6.5, gap: 6, rowGap: 11, keyHeight: 45,
+                // CopeyKey saves 17 pt across four keycaps and three gaps. Keep
+                // the strip and bottom inset, and derive swipe and hit frames here too.
+                side: 6.5, gap: 6, rowGap: CompactUltraModel.personal ? 8 : 11,
+                keyHeight: CompactUltraModel.personal ? 43 : 45,
                 stripTop: 0, stripHeight: stripBarHeight, stripBottom: stripGap,
                 keysTop: 0, keysBottom: appleRowsAreIOS26 ? 5 : 7, cornerRadius: keyCornerRadius
             )
