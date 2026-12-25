@@ -721,6 +721,11 @@ final class FullKeyboardView: UIView {
     /// Frees non-essential UI and Metal drawables when the extension approaches its memory ceiling.
     func handleMemoryWarning() {
         KeyboardKeyPlaneView.purgeCaches()
+        if CompactUltraModel.personal {
+            (engine.autocorrect.checker as? SystemTextChecker)?.releaseForDictation()
+            (engine.autocorrect.partner?.checker as? SystemTextChecker)?.releaseForDictation()
+            warmedTextCheckerLanguage = nil
+        }
         dismissStyleMenu()
         if !engine.isTrackpadActive {
             trackpadHaptics.tearDown()

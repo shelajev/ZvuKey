@@ -56,6 +56,12 @@ final class SystemTextChecker: TextChecking {
         checker = instance
     }
 
+    // User words, shortcuts and swipe vocabulary live outside these scratch caches.
+    func releaseForDictation() {
+        checker = nil
+        validityCache.removeAll()
+    }
+
     private var activeChecker: UITextChecker {
         if let checker { return checker }
         let instance = UITextChecker()

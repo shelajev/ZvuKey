@@ -1186,6 +1186,9 @@ nonisolated extension KeyboardMetrics {
     /// the keyboard's top edge. Elsewhere the strip is Apple's bar and they centre in it.
     static let barTextAboveKeys: CGFloat = 26
     var stripTextCenter: CGFloat {
+        // Some hosts add their own band above the keyboard. Leave the entire
+        // 44 pt hit area in place and keep the 34 pt microphone inside our view.
+        if compactTop { return 18 }
         if appleBar { return stripHeight - Self.appleBarTextAboveBottom }
         return stripHeight == Self.stripBarHeight ? stripHeight + stripBottom - Self.barTextAboveKeys : stripHeight / 2
     }
@@ -1222,8 +1225,10 @@ nonisolated extension KeyboardMetrics {
     /// These metrics with Apple's prediction bar for a strip: 44 pt, then 8 pt to row 1 upright or
     /// 6 pt turned. Upright the keyboard grows 6 pt upward (rows stay put) and its top edge is
     /// Apple's; turned it was already Apple's height (42 + 8 pt), and only the strip changes.
-    func withAppleBar(turned: Bool) -> KeyboardMetrics {
-        var m = rebuilt(stripHeight: Self.appleBarHeight, stripBottom: turned ? Self.appleBarTurnedGap : Self.stripGap)
+    func withAppleBar(turned: Bool, compactTop: Bool = false) -> KeyboardMetrics {
+        let gap = turned ? Self.appleBarTurnedGap : Self.stripGap
+        var m = rebuilt(stripHeight: Self.appleBarHeight, stripBottom: compactTop ? 4 : gap)
+        m.compactTop = compactTop
         m.appleBar = true
         return m
     }

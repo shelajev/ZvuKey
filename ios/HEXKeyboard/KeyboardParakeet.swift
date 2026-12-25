@@ -90,7 +90,7 @@ final class KeyboardParakeet {
 
     // Keep only numeric memory readings and fixed stage labels. The app can
     // display these without enabling typing logs or sharing dictated content.
-    private func sample(_ stage: StaticString, peak: Int = 0) {
+    func sample(_ stage: StaticString, peak: Int = 0) {
         #if DEBUG
         guard CompactUltraModel.personal, let store = KeyboardBridge.sharedDefaults else { return }
         let m = Self.memory()
@@ -397,7 +397,7 @@ final class KeyboardParakeet {
         let lean = CompactUltraBudget.lean
         // Downloaded, paused packs cost no inference workspace. English review,
         // when enabled, can still open the typing decoder immediately after us.
-        let extraModels = lean && RussianReviewSettings().mode?.englishSpelling == true
+        let extraModels = lean && !CompactUltraModel.personal && RussianReviewSettings().mode?.englishSpelling == true
         let keep = CompactUltraBudget.canRetain(
             Self.memory().available, captureCost: lean ? captureCost : 0,
             recentPressure: lean && ProcessInfo.processInfo.systemUptime < pressureUntil,

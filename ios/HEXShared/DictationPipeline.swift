@@ -212,7 +212,7 @@ nonisolated struct DictationPipeline: Sendable {
                 hinglish: hinglish.isEnabled,
                 greeklish: greeklish.isEnabled,
                 endsWithPeriod: period.isEnabled,
-                russianReview: review.mode
+                russianReview: CompactUltraModel.personal ? nil : review.mode
             )
         }
     }

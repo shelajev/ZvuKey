@@ -76,6 +76,7 @@ extension KeyboardViewController {
 
     func listTranslationLanguagesIfNeeded() {
         guard #available(iOS 26.0, *), hasFullAccess, mayRunOptionalWork, !Self.didListTranslationLanguages else { return }
+        guard !CompactUltraModel.personal || DictationTranslationSettings().isEnabled else { return }
         Self.didListTranslationLanguages = true
         Task { [weak self] in
             Self.translationLanguages = await DictationTranslator.supportedTargets()
@@ -86,6 +87,7 @@ extension KeyboardViewController {
 
     func listDictationLanguagesIfNeeded() {
         guard #available(iOS 26.0, *), hasFullAccess, !Self.didListDictationLanguages else { return }
+        guard !CompactUltraModel.personal else { return }
         Self.didListDictationLanguages = true
         Task { [weak self] in
             _ = await AppleSpeechLanguages.options()

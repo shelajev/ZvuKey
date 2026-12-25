@@ -28,11 +28,19 @@ Upgrade in place to reuse a verified Compact encoder and matching support files.
 2. Repeat a 10–30 second phrase. Try 20 turns with swipe between turns and a Russian pack installed. Compare peak memory, latency and keyboard restarts.
 3. Before setup finishes, try the keyboard. It should show instructions before capture. Verify a failed decode never runs Apple Speech. Check that the original ZvuKey keyboard still works independently.
 
+## Personal keyboard
+
+CopeyKey skips Quick Fix and post-dictation review, including when older preferences are enabled. Swipe, word suggestions and text replacements stay available. On large portrait phones the mic and suggestions move up 7 pt inside the extension. The mic retains a 44 pt touch target. The host may add a separate band above this area.
+
+Opening the keyboard skips Apple Speech language discovery and queries translation languages only when translation is enabled. English and Russian initialize the system checker on demand. Before Compact capture the keyboard drops its checker instances and word-validity caches.
+
+For a debug comparison, open a fresh keyboard, swipe, dictate twice, then inspect Keyboard memory in the setup app. Compare Before keys, Keys visible and Lexicon ready to Capture and Released or Retained. Each sample covers the entire extension process. Overlapping work and system caches can affect the differences.
+
 ## Resource policy
 
 - A memory-blocked route tries to reclaim idle resources before the final recheck. The keyboard waits for queued typing-model cleanup, releases an idle Compact manager and samples again after a short settle. It never schedules a recording on its own. Repeated polls cannot continuously purge caches.
 - In the constrained keyboard, downloaded Russian grammar and punctuation inference pause while Compact is enabled. Built-in rules stay available. The next compact decode waits for earlier synchronous checks to finish. The main app keeps its normal behavior.
-- Retention needs at least 40 MiB free, the observed capture cost plus 12 MiB reserve, no recent pressure and no enabled English spelling review competing for the typing decoder. Files sitting on disk alone do not force a reload.
+- Retention needs at least 40 MiB free, the observed capture cost plus 12 MiB reserve, and no recent pressure. Files sitting on disk alone do not force a reload.
 - The recording view already uses UIKit. The keyboard requests 10 Hz instead of 30 Hz in low memory mode. The setup screen keeps language and typing settings available.
 
 The branch keeps the released 8-bit encoder. In a Linux simulation of the exported graphs with a reference frontend and greedy decoder, 25 complete public FLEURS test clips up to 4.8 s yielded 13 word edits for 8-bit and 15 for mixed 4/6-bit over 277 words. Only five clips were Russian. The weight files were 604,712,064 and 346,725,504 bytes. These figures do not measure iPhone RAM, latency or bilingual accuracy. No weights or recordings are checked in.

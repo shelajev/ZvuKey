@@ -236,7 +236,7 @@ struct KeyboardSettingsPage: View {
                 }
             }
 
-            SettingsCard { QuickFixSettingsRow() }
+            if !CompactUltraModel.personal { SettingsCard { QuickFixSettingsRow() } }
 
             if fullKeyboard {
                 SettingsSectionHeader(title: "Typing")

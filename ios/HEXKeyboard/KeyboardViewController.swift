@@ -52,7 +52,7 @@ final class KeyboardViewController: UIInputViewController {
     /// Learn how I type: what becomes of each dictation Hex inserts.
     private let dictationEdits = DictationEditTracker()
     private lazy var documentTarget = DocumentProxyTextTarget { [weak self] in self?.textDocumentProxy }
-    private lazy var quickFix = QuickFixSession(target: documentTarget)
+    private lazy var quickFix: QuickFixSession? = CompactUltraModel.personal ? nil : QuickFixSession(target: documentTarget)
     private var quickFixPanel: UIHostingController<QuickFixPanel>?
     /// Type as I speak: the live words in the field while recording.
     private lazy var liveTyping = KeyboardLiveTyping(target: documentTarget)
@@ -154,14 +154,15 @@ final class KeyboardViewController: UIInputViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
+        if CompactUltraModel.personal { KeyboardParakeet.shared.sample("Before keys") }
         reportFullAccess(force: true)
         // Before any typing log starts: the keyboard may update before Hex is opened.
         TypingLogSettings().turnOffOnce()
         RetiredLabs.applyOnce()
         KeyboardLocalDictation.allowHapticsWhileRecording()
         _ = Self.hostLeaveObserver
-        quickFix.onChange = { [weak self] in self?.updateQuickFixPanel() }
-        quickFix.onEdit = { [weak self] in self?.fullKeyboard?.didQuickFix() }
+        quickFix?.onChange = { [weak self] in self?.updateQuickFixPanel() }
+        quickFix?.onEdit = { [weak self] in self?.fullKeyboard?.didQuickFix() }
         configureView()
         lastSettingsSyncAt = 0
         syncFromBridge(animated: false)
@@ -179,7 +180,7 @@ final class KeyboardViewController: UIInputViewController {
         // The keyboard may come back for another field: settle on where the dictation was last seen.
         dictationEdits.finish(nil)
         mountSurface()
-        quickFix.refresh()
+        quickFix?.refresh()
         fullKeyboard?.prepareForField()
         isShown = true
         Self.onScreen.appeared(keyboardID, in: currentDocument)
@@ -215,6 +216,7 @@ final class KeyboardViewController: UIInputViewController {
         launchWork.forEach { $0.cancel() }
         let lexicon = DispatchWorkItem { [weak self] in
             guard let self, self.isShown else { return }
+            if CompactUltraModel.personal { KeyboardParakeet.shared.sample("Keys visible") }
             self.warmFullKeyboardLexiconIfNeeded()
         }
         let optional = DispatchWorkItem { [weak self] in
@@ -278,7 +280,7 @@ final class KeyboardViewController: UIInputViewController {
         super.viewWillDisappear(animated)
         recoveringMemory?.cancel()
         fieldReady = false
-        quickFix.dismiss()
+        quickFix?.dismiss()
         bridge.recordKeyboardHidden(at: Date().timeIntervalSince1970)
         astraWarmJob = nil
         switchGuess.keyboardHid(in: currentDocument, at: Date().timeIntervalSince1970)
@@ -316,7 +318,7 @@ final class KeyboardViewController: UIInputViewController {
 
     override func didReceiveMemoryWarning() {
         super.didReceiveMemoryWarning()
-        quickFix.dismiss()
+        quickFix?.dismiss()
         memoryWarned = true
         // First: it is the cheapest of the keyboard's models to load again.
         KeyboardNeuralLM.shared.handleMemoryWarning()
@@ -390,7 +392,7 @@ final class KeyboardViewController: UIInputViewController {
 
     override func textDidChange(_ textInput: UITextInput?) {
         super.textDidChange(textInput)
-        quickFix.refresh()
+        quickFix?.refresh()
         if let route = astraWarmJob?.route, route.permitted || route.context.keyboardHints == true {
             route.validate(astraField)
         }
@@ -408,7 +410,7 @@ final class KeyboardViewController: UIInputViewController {
     /// the cursor commits, as its text is already in the field.
     override func selectionDidChange(_ textInput: UITextInput?) {
         super.selectionDidChange(textInput)
-        quickFix.refresh()
+        quickFix?.refresh()
         fullKeyboard?.engine.commitCompositionIfHostMoved()
         // The host following the space bar's cursor (`SpaceCursor`), if it says so here first.
         _ = fullKeyboard?.engine.spaceCursorHostChanged()
@@ -615,7 +617,11 @@ final class KeyboardViewController: UIInputViewController {
 
     private func warmFullKeyboardLexiconIfNeeded() {
         guard let fullKeyboard else { return }
-        fullKeyboard.warmUpTextCheckerAsync()
+        // Preserve the German capitals setup. Other personal layouts can initialize
+        // UITextChecker on the first real query instead of checking "hello" on open.
+        if !CompactUltraModel.personal || fullKeyboard.engine.language == .german {
+            fullKeyboard.warmUpTextCheckerAsync()
+        }
         guard !didWarmLexicon else { return }
         didWarmLexicon = true
         // UIKit calls back on its lexicon-request queue. A main-actor closure here trips
@@ -624,6 +630,7 @@ final class KeyboardViewController: UIInputViewController {
         requestSupplementaryLexicon { @Sendable [weak self] lexicon in
             Task { @MainActor in
                 self?.fullKeyboard?.loadLexicon(lexicon)
+                if CompactUltraModel.personal { KeyboardParakeet.shared.sample("Lexicon ready") }
             }
         }
     }
@@ -661,7 +668,7 @@ final class KeyboardViewController: UIInputViewController {
     }
 
     private func tearDownSurface() {
-        quickFix.dismiss()
+        quickFix?.dismiss()
         closeBarEmojiPanel()
         barEmojiLibrary = nil
         children.forEach { child in
@@ -897,6 +904,7 @@ final class KeyboardViewController: UIInputViewController {
     /// Keep the keyboard's height and underlying controls stable while reviewing.
     private func updateQuickFixPanel() {
         fullKeyboard?.refreshStrip()
+        guard let quickFix else { return }
         guard quickFix.phase.showsPanel else {
             guard let panel = quickFixPanel else { return }
             panel.willMove(toParent: nil)
@@ -933,8 +941,8 @@ final class KeyboardViewController: UIInputViewController {
         let wantsFull = FullKeyboardSettings().isEnabled || !hasFullAccess
         guard surface == nil || wantsFull != (fullKeyboard != nil) else { return }
         guard surface == nil || viewModel.stagePhase == .idle || viewModel.stagePhase == .failed else { return }
-        quickFix.dismiss()
-        quickFix.refresh()
+        quickFix?.dismiss()
+        quickFix?.refresh()
         closeBarEmojiPanel()
 
         // Hex's own views only (UIKit may keep views of its own here): the surface, and any
@@ -954,7 +962,7 @@ final class KeyboardViewController: UIInputViewController {
         if wantsFull {
             let keyboard = FullKeyboardView(model: viewModel, target: documentTarget)
             keyboard.quickFix = quickFix
-            quickFix.engine = keyboard.engine
+            quickFix?.engine = keyboard.engine
             keyboard.hostController = self
             keyboard.onPreferredHeightChange = { [weak self, weak keyboard] in
                 guard let self, let keyboard else { return }
@@ -1135,7 +1143,7 @@ final class KeyboardViewController: UIInputViewController {
         )
 
         if viewModel.stagePhase == .starting || viewModel.stagePhase == .recording || viewModel.stagePhase == .transcribing {
-            quickFix.dismiss()
+            quickFix?.dismiss()
             closeBarEmojiPanel()
         }
         refreshColdStartURL(now: now, force: false)
@@ -1245,12 +1253,12 @@ final class KeyboardViewController: UIInputViewController {
         } else if logDictationEdits.isTracking {
             logDictationEdits.finish(context)
         }
-        quickFix.willInsertDictation(
+        quickFix?.willInsertDictation(
             insertion, context: context,
             options: result.translationFailure == nil && stages?.translated == nil ? result.russianReview : nil
         )
         textDocumentProxy.insertText(insertion)
-        quickFix.refresh()
+        quickFix?.refresh()
         fullKeyboard?.didInsertDictation(insertion, before: context.before ?? "", after: context.after ?? "")
         typingLog?.dictation(
             source: source,

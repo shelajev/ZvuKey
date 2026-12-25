@@ -236,6 +236,7 @@ nonisolated struct KeyboardMetrics: Equatable, Sendable {
     /// The strip is Apple's prediction bar (`withAppleBar(turned:)`): as thick as Apple's, its
     /// words on Apple's line and a pending word in Apple's cell-wide bubble.
     var appleBar = false
+    var compactTop = false
 
     /// Apple's keycap corners (iOS 27.2: the same on every iPhone, measured from screenshots
     /// against keys Hex drew at known radii).
@@ -292,10 +293,10 @@ nonisolated struct KeyboardMetrics: Equatable, Sendable {
             )
         case .large:
             return KeyboardMetrics(
-                // CopeyKey saves 17 pt across four keycaps and three gaps. Keep
-                // the strip and bottom inset, and derive swipe and hit frames here too.
+                // CopeyKey saves 17 pt across the strip gap, keycaps and row gaps.
+                // Keep the bottom inset and derive swipe and hit frames here too.
                 side: 6.5, gap: 6, rowGap: CompactUltraModel.personal ? 8 : 11,
-                keyHeight: CompactUltraModel.personal ? 43 : 45,
+                keyHeight: CompactUltraModel.personal ? 44 : 45,
                 stripTop: 0, stripHeight: stripBarHeight, stripBottom: stripGap,
                 keysTop: 0, keysBottom: appleRowsAreIOS26 ? 5 : 7, cornerRadius: keyCornerRadius
             )
@@ -474,7 +475,9 @@ nonisolated struct KeyboardMetrics: Equatable, Sendable {
             base = .portrait
         }
         guard posture != .phone else {
-            return Self.appleBarIsMeasured ? base.withAppleBar(turned: orientation == .landscape) : base
+            guard Self.appleBarIsMeasured else { return base }
+            let compact = orientation == .portrait && phoneSize == .large && CompactUltraModel.personal
+            return base.withAppleBar(turned: orientation == .landscape, compactTop: compact)
         }
 
         // The Duo: Apple's row pitch for each screen (56 pt folded, 63.7 pt unfolded upright,
@@ -557,6 +560,7 @@ nonisolated struct KeyboardMetrics: Equatable, Sendable {
             numberRowHeight: numberRowHeight
         )
         m.appleBar = appleBar
+        m.compactTop = compactTop
         return m
     }
 
@@ -586,6 +590,7 @@ nonisolated struct KeyboardMetrics: Equatable, Sendable {
             numberRowHeight: numberRowHeight * scale
         )
         fitted.appleBar = appleBar
+        fitted.compactTop = compactTop
         return fitted
     }
 

@@ -197,7 +197,7 @@ nonisolated extension KeyboardLayout {
             hitMaxX = placement == .stripLeading ? frame.maxX + innerOutset : width - inset
         }
         // Up to the strip's top at least: the room above the pill belongs to the key too.
-        let targetTop = min(frame.minY - 4, m.stripTop)
+        let targetTop = m.compactTop ? m.stripTop : min(frame.minY - 4, m.stripTop)
         let top = m.stripArea - max(m.stripBottom, stripTouchBand)
         let hitFrame = CGRect(x: hitMinX, y: targetTop, width: hitMaxX - hitMinX, height: top - targetTop)
         return KeyboardKey(kind: .hex, row: -1, frame: frame, hitFrame: hitFrame, label: "hex")

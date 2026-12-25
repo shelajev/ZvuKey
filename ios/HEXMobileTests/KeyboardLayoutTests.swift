@@ -151,6 +151,18 @@ final class KeyboardLayoutTests: XCTestCase {
             let m = KeyboardMetrics.for(orientation, phoneSize: size)
             XCTAssertTrue(m.appleBar, "\(size)")
             XCTAssertEqual(m.stripHeight, KeyboardMetrics.appleBarHeight, "\(size)")
+            if size == .large && orientation == .portrait && CompactUltraModel.personal {
+                XCTAssertEqual(m.stripTextCenter, 18)
+                XCTAssertEqual(m.stripChipHeight, 36)
+                XCTAssertEqual(m.stripArea, 48)
+                let keyboard = KeyboardLayout(width: 428, phoneSize: .large)
+                let mic = keyboard.key(.hex)!
+                XCTAssertEqual(mic.frame.minY, 1)
+                XCTAssertEqual(mic.hitFrame.minY, 0)
+                XCTAssertEqual(mic.hitFrame.height, 44)
+                XCTAssertEqual(keyboard.hitTest(CGPoint(x: mic.frame.midX, y: 1))?.kind, .hex)
+                continue
+            }
             XCTAssertEqual(m.stripArea - m.stripTextCenter, orientation == .portrait ? 27 : 25, "\(size): the words' line above row 1")
             XCTAssertEqual(m.stripTextCenter, 25, "\(size): the words' line below the top edge")
             XCTAssertEqual(m.stripChipHeight, 38, "\(size)")
@@ -429,9 +441,9 @@ final class KeyboardLayoutTests: XCTestCase {
         XCTAssertEqual(proMax.letterWidth, (440 - 13 - 54) / 10, accuracy: 0.001)
         let q = proMax.key(.character("q"))!
         XCTAssertEqual(q.frame.minX, 6.5, accuracy: 0.001)
-        XCTAssertEqual(q.frame.minY, 52, accuracy: 0.001)
-        XCTAssertEqual(q.frame.height, CompactUltraModel.personal ? 43 : 45)
-        XCTAssertEqual(proMax.key(.character("a"))!.frame.minY - q.frame.minY, CompactUltraModel.personal ? 51 : 56, accuracy: 0.001)
+        XCTAssertEqual(q.frame.minY, CompactUltraModel.personal ? 48 : 52, accuracy: 0.001)
+        XCTAssertEqual(q.frame.height, CompactUltraModel.personal ? 44 : 45)
+        XCTAssertEqual(proMax.key(.character("a"))!.frame.minY - q.frame.minY, CompactUltraModel.personal ? 52 : 56, accuracy: 0.001)
         XCTAssertEqual(proMax.totalHeight - proMax.key(.space)!.frame.maxY, 7, accuracy: 0.001)
         // Shift 6.67 to 56.67 pt and delete 383.33 to 433.67 pt on Apple's Pro Max.
         XCTAssertEqual(proMax.key(.shift)!.frame.maxX, 56.67, accuracy: 0.34)
