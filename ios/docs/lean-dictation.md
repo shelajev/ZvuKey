@@ -36,7 +36,11 @@ Opening the keyboard skips Apple Speech language discovery and queries translati
 
 For a debug comparison, open a fresh keyboard, swipe, dictate twice, then inspect Keyboard memory in the setup app. Compare Before keys, Keys visible and Lexicon ready to Capture and Released or Retained. Each sample covers the entire extension process. Overlapping work and system caches can affect the differences.
 
+Debug readings include a process ID and the number of live, weakly tracked input views in that process. Hidden views can be alive without a mounted keyboard. Compare readings across app switches before attributing memory growth to overlapping views.
+
 ## Resource policy
+
+- Below 48 MiB free, the personal keyboard trims after capture and rechecks. With no recent pressure or pending recompilation, the first retry needs 40 MiB free. After a successful sampled load in that process, the retry needs the larger of 32 MiB and the largest measured rise plus 12 MiB. The duration-dependent decode check still applies. Debug sampling can miss brief peaks.
 
 - A memory-blocked route tries to reclaim idle resources before the final recheck. The keyboard waits for queued typing-model cleanup, releases an idle Compact manager and samples again after a short settle. It never schedules a recording on its own. Repeated polls cannot continuously purge caches.
 - In the constrained keyboard, downloaded Russian grammar and punctuation inference pause while Compact is enabled. Built-in rules stay available. The next compact decode waits for earlier synchronous checks to finish. The main app keeps its normal behavior.

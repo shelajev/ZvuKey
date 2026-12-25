@@ -112,10 +112,19 @@ final class CompactUltraBudgetTests: XCTestCase {
         XCTAssertTrue(CompactUltraBudget.canLoad(48 * mib))
         let observed = 49_477_528
         XCTAssertFalse(CompactUltraBudget.canLoad(observed))
-        XCTAssertTrue(CompactUltraBudget.canLoad(observed, settledRetry: true))
-        XCTAssertFalse(CompactUltraBudget.canLoad(46 * mib - 1, settledRetry: true))
+        func retry(_ free: Int, rise: Int? = nil) -> Bool {
+            CompactUltraBudget.mayRetry(previousPeakRise: rise, pressure: false, purging: false, free: free)
+        }
+        XCTAssertTrue(retry(observed))
+        XCTAssertTrue(retry(44 * mib)) // 44.61 MiB after cleanup on the phone
+        XCTAssertTrue(retry(40 * mib))
+        XCTAssertFalse(retry(40 * mib - 1))
+        XCTAssertFalse(retry(32 * mib - 1, rise: mib))
+        XCTAssertTrue(retry(32 * mib, rise: 20 * mib))
+        XCTAssertFalse(retry(32 * mib, rise: 20 * mib + 1))
+        XCTAssertFalse(retry(44 * mib, rise: 0))
         XCTAssertTrue(CompactUltraBudget.mayRetry(previousPeakRise: 30 * mib, pressure: false, purging: false, free: observed))
-        XCTAssertFalse(CompactUltraBudget.mayRetry(previousPeakRise: nil, pressure: false, purging: false, free: observed))
+        XCTAssertFalse(CompactUltraBudget.mayRetry(previousPeakRise: nil, pressure: true, purging: false, free: observed))
         XCTAssertFalse(CompactUltraBudget.mayRetry(previousPeakRise: 36 * mib, pressure: false, purging: false, free: observed))
         XCTAssertFalse(CompactUltraBudget.mayRetry(previousPeakRise: 30 * mib, pressure: true, purging: false, free: observed))
         XCTAssertFalse(CompactUltraBudget.mayRetry(previousPeakRise: 30 * mib, pressure: false, purging: true, free: observed))

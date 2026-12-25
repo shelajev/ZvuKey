@@ -41,6 +41,11 @@ final class KeyboardViewController: UIInputViewController {
         init(_ view: KeyboardInputView) { self.view = view }
     }
     private static var inputViews: [Int: WeakInputView] = [:]
+    #if DEBUG
+    static var liveInputViewCount: Int {
+        inputViews.values.reduce(0) { $0 + ($1.view == nil ? 0 : 1) }
+    }
+    #endif
     private static var lastKeyboardID = 0
     private let keyboardID: Int = {
         KeyboardViewController.lastKeyboardID += 1

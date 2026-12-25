@@ -97,7 +97,9 @@ final class KeyboardParakeet {
         var history = store.stringArray(forKey: CompactUltraBudget.memoryHistoryKey) ?? []
         let reading = String(format: "%@  %.2f free · %.2f used", String(describing: stage),
                              Self.mb(m.available), Self.mb(m.footprint))
-        history.append(peak > 0 ? reading + String(format: " · %.2f peak", Self.mb(peak)) : reading)
+        let peakText = peak > 0 ? String(format: " · %.2f peak", Self.mb(peak)) : ""
+        let context = " · pid \(ProcessInfo.processInfo.processIdentifier) · views \(KeyboardViewController.liveInputViewCount)"
+        history.append(reading + peakText + context)
         store.set(Array(history.suffix(24)), forKey: CompactUltraBudget.memoryHistoryKey)
         #endif
     }
@@ -215,7 +217,7 @@ final class KeyboardParakeet {
                 previousPeakRise: previousPeakRise, pressure: ProcessInfo.processInfo.systemUptime < pressureUntil,
                 purging: settings.purgesCompiled, free: memory.available
             )
-        let fits = compact ? CompactUltraBudget.canLoad(memory.available, settledRetry: retry)
+        let fits = compact ? (CompactUltraBudget.canLoad(memory.available) || retry)
             : KeyboardParakeetBudget.allowsLoad(footprint: memory.footprint, available: memory.available)
         guard fits else {
             note("parakeet: \(choice.label) not loaded, short of memory \(memory)")
