@@ -21,6 +21,8 @@ final class KeyboardParakeet {
         }
 
         let compactEncoder: URL?
+        // Snapshot once for all windows, including while a cold load is in progress.
+        var scriptHint: String? = nil
         var encoder: URL { compactEncoder ?? directory.appendingPathComponent(ModelNames.ASR.encoderFile) }
         var label: String {
             if compactEncoder != nil { return "parakeet-ultra-5s" }
@@ -108,7 +110,12 @@ final class KeyboardParakeet {
     static func choice() -> Choice? {
         let plan = KeyboardParakeetPlan.current()
         if let language = plan.compactUltraLanguage, let encoder = CompactUltraSettings().encoder(for: plan) {
-            return Choice(multilingual: true, language: language, compactEncoder: encoder)
+            let preference = LanguageSettings().compactDictationPreference
+            let hint = CompactUltraBudget.hint(preference)
+            return Choice(
+                multilingual: true, language: hint == nil ? language : (preference ?? language),
+                compactEncoder: encoder, scriptHint: hint
+            )
         }
         guard let picked = plan.modelChoice else { return nil }
         return Choice(multilingual: picked.model.isMultilingual, language: picked.language, compactEncoder: nil)
@@ -428,9 +435,12 @@ final class KeyboardParakeet {
         let started = Date()
         do {
             let manager = loaded.manager
+            if compact {
+                KeyboardProbeLog.shared.write("compact Ultra requested script=\(choice.scriptHint ?? "auto")")
+            }
             let result = try await KeyboardParakeetLoader.transcribe(
                 manager, file: url, seconds: audioSeconds, compact: compact,
-                explicitLanguage: compact ? LanguageSettings().dictationLanguage : nil
+                scriptHint: choice.scriptHint
             )
             try Task.checkCancellation()
             ranOK = true

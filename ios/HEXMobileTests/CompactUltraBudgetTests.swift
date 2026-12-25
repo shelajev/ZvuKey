@@ -2,6 +2,36 @@
 import XCTest
 
 final class CompactUltraBudgetTests: XCTestCase {
+    func testCompactScriptFollowsTheSpaceBarOnlyWhenEnabled() throws {
+        let suite = "CompactLanguage-" + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let settings = LanguageSettings(defaults: defaults)
+        func hint() -> String? { CompactUltraBudget.hint(settings.compactDictationPreference) }
+        settings.keyboardLanguages = [.english, .russian]
+        settings.currentKeyboardLanguage = .russian
+        settings.automaticDictationLanguage = "en-US"
+        XCTAssertNil(hint())
+        settings.dictationFollowsKeyboard = true
+        XCTAssertEqual(hint(), "ru")
+        settings.currentKeyboardLanguage = .english
+        XCTAssertEqual(hint(), "en")
+        settings.dictationLanguage = "ru-RU"
+        XCTAssertEqual(hint(), "ru")
+        settings.dictationLanguage = "et-EE"
+        XCTAssertNil(hint())
+        settings.dictationLanguage = nil
+        settings.keyboardLanguages = [.russianPhonetic, .spanish]
+        XCTAssertEqual(hint(), "ru") // stale English selection resolves to the first layout
+        settings.currentKeyboardLanguage = .spanish
+        XCTAssertNil(hint())
+        settings.keyboardLanguages = [.english]
+        XCTAssertNil(hint())
+        settings.keyboardLanguages = [.english, .russian]
+        settings.dictationFollowsKeyboard = false
+        XCTAssertNil(hint())
+    }
+
     func testCompactResultHasItsOwnKeyboardBadge() throws {
         let result = try XCTUnwrap(DictationRecognizer(rawValue: "compactUltra"))
         XCTAssertEqual(result.name, "Compact Ultra")

@@ -40,8 +40,7 @@ nonisolated enum CompactUltraBudget {
         return available - reserve >= max(0, captureCost)
     }
 
-    /// Only explicit choices request FluidAudio's script filter. Automatic
-    /// deliberately leaves Latin technical terms available in Russian speech.
+    /// Manual language or a followed keyboard layout. Unrestricted Automatic stays nil.
     static func hint(_ explicit: String?) -> String? {
         guard let explicit else { return nil }
         switch explicit.lowercased().split(whereSeparator: { $0 == "-" || $0 == "_" }).first {

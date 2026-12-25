@@ -46,6 +46,13 @@ nonisolated enum KeyboardParakeetLoader {
         }
         let decoder = try model(ModelNames.ASR.decoderFile, .cpuAndNeuralEngine)
         let joint = try model(multilingual ? ModelNames.ASR.jointV3File : ModelNames.ASR.jointFile, .cpuAndNeuralEngine)
+        #if ZVUKEY_KEYBOARD && DEBUG
+        if compactEncoder != nil {
+            let outputs = joint.modelDescription.outputDescriptionsByName
+            let supportsFilter = outputs["top_k_ids"] != nil && outputs["top_k_logits"] != nil
+            KeyboardProbeLog.shared.write("compact Ultra joint supports script filter=\(supportsFilter)")
+        }
+        #endif
         let data = try Data(contentsOf: directory.appendingPathComponent(ModelNames.ASR.vocabularyFile))
         var vocabulary: [Int: String] = [:]
         for (key, token) in try (JSONSerialization.jsonObject(with: data) as? [String: String]) ?? [:] {
@@ -67,12 +74,12 @@ nonisolated enum KeyboardParakeetLoader {
     }
 
     static func transcribe(
-        _ manager: AsrManager, file: URL, seconds: Double, compact: Bool, explicitLanguage: String? = nil
+        _ manager: AsrManager, file: URL, seconds: Double, compact: Bool, scriptHint: String? = nil
     ) async throws -> ASRResult {
         try Task.checkCancellation()
         let layers = await manager.decoderLayerCount
         var state = TdtDecoderState.make(decoderLayers: layers)
-        let hint = compact ? CompactUltraBudget.hint(explicitLanguage) : nil
+        let hint = compact ? scriptHint : nil
         let filter = hint.flatMap { Language(rawValue: $0) }
         let result: ASRResult = if compact, CompactUltraBudget.needsWindows(seconds) {
             try await manager.transcribeDiskBacked(file, decoderState: &state, language: filter)

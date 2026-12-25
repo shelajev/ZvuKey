@@ -213,6 +213,20 @@ nonisolated struct LanguageSettings {
         nonmutating set { defaults?.set(newValue, forKey: Key.dictationFollowsKeyboard) }
     }
 
+    /// Compact Ultra does not need Apple Speech to have a locale installed.
+    /// Keep unrestricted Automatic distinct from the phone's preferred language.
+    var compactDictationPreference: String? {
+        if let explicit = dictationLanguage { return explicit }
+        guard dictationFollowsKeyboard else { return nil }
+        let chosen = keyboardLanguages
+        guard chosen.count > 1 else { return nil }
+        let active = KeyboardLanguageList.resolve(
+            chosen: chosen, stored: currentKeyboardLanguage, automatic: .english
+        ).current
+        guard active.baseLanguage == "ru" || active.baseLanguage == "en" else { return nil }
+        return dictationLanguage(for: active) ?? active.inputModeLanguage
+    }
+
     /// What Automatic dictates in while the keyboard switches between two or more languages
     /// and Switch dictation too is on: the one the space bar shows now, in the iPhone's region
     /// where Apple Speech has it (`KeyboardLanguage.dictationLanguage`), so Spanish speech is
