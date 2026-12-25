@@ -86,8 +86,30 @@ final class KeyboardParakeet {
     private var captureStartFree: Int?
     private var captureCost = 0
     private var pressureUntil: TimeInterval = 0
+    private var previousPeakRise: Int?
+
+    // Keep only numeric memory readings and fixed stage labels. The app can
+    // display these without enabling typing logs or sharing dictated content.
+    private func sample(_ stage: StaticString, peak: Int = 0) {
+        #if DEBUG
+        guard CompactUltraModel.personal, let store = KeyboardBridge.sharedDefaults else { return }
+        let m = Self.memory()
+        var history = store.stringArray(forKey: CompactUltraBudget.memoryHistoryKey) ?? []
+        let reading = String(format: "%@  %.2f free · %.2f used", String(describing: stage),
+                             Self.mb(m.available), Self.mb(m.footprint))
+        history.append(peak > 0 ? reading + String(format: " · %.2f peak", Self.mb(peak)) : reading)
+        store.set(Array(history.suffix(24)), forKey: CompactUltraBudget.memoryHistoryKey)
+        #endif
+    }
+
+    private func trimForCompact() async {
+        await Task.detached(priority: .userInitiated) {
+            _ = malloc_zone_pressure_relief(nil, 0)
+        }.value
+    }
 
     func beginCompactCapture(free: Int) {
+        sample("Capture")
         captureStartFree = free
         captureCost = 0
     }
@@ -127,7 +149,7 @@ final class KeyboardParakeet {
     /// After the keyboard's first frame and launch work: notes the keyboard's memory limit for
     /// Hex's download, then loads the model it would use, off the main thread, when it fits.
     /// `memoryWarned`: iOS warned the keyboard's view controller about memory since it opened.
-    func warmUp(memoryWarned: Bool = false, afterCapture: Bool = false) {
+    func warmUp(memoryWarned: Bool = false, afterCapture: Bool = false, trimmed: Bool = false) {
         guard compactBusy == afterCapture else { return }
         let measured = Self.memory()
         if measured.available > 0 {
@@ -188,10 +210,19 @@ final class KeyboardParakeet {
             return
         }
         let memory = Self.memory()
-        let fits = compact ? CompactUltraBudget.canLoad(memory.available)
+        let retry = compact && trimmed && afterCapture && CompactUltraModel.personal &&
+            CompactUltraBudget.mayRetry(
+                previousPeakRise: previousPeakRise, pressure: ProcessInfo.processInfo.systemUptime < pressureUntil,
+                purging: settings.purgesCompiled, free: memory.available
+            )
+        let fits = compact ? CompactUltraBudget.canLoad(memory.available, settledRetry: retry)
             : KeyboardParakeetBudget.allowsLoad(footprint: memory.footprint, available: memory.available)
         guard fits else {
             note("parakeet: \(choice.label) not loaded, short of memory \(memory)")
+            if compact {
+                compactFailure = .memory
+                sample("Load blocked")
+            }
             // What was free goes with it, for Settings' line; it stays on the iPhone.
             settings.setKeyboardState(
                 .unavailable, multilingual: choice.multilingual, reason: .shortOfMemory, free: memory.available
@@ -335,16 +366,34 @@ final class KeyboardParakeet {
         if CompactUltraBudget.lean {
             await RussianGrammar.shared.waitForIdle()
         }
+        let loading = loaded?.compact != true || KeyboardParakeetSettings().purgesCompiled
+        let peakSampler = loading && CompactUltraModel.personal && _isDebugAssertConfiguration() ? FootprintPeak() : nil
+        var base = 0
         if loaded?.compact != true || (CompactUltraModel.personal && KeyboardParakeetSettings().purgesCompiled) {
-            await loadCompactAfterCapture(choice)
+            await loadCompactAfterCapture(choice) {
+                base = Self.memory().footprint
+                peakSampler?.start()
+            }
         }
         guard !Task.isCancelled, Self.choice() == choice, !KeyboardLocalDictation.microphoneInUse else {
+            _ = peakSampler?.stop()
             releaseForOtherModel()
             await cleanupTask?.value
             return nil
         }
         KeyboardProbeLog.shared.write("compact Ultra before decode \(Self.memory())")
         let result = await decode(url, audioSeconds: audioSeconds, choice: choice)
+        if let peakSampler {
+            let peak = peakSampler.stop()
+            if result != nil, !Task.isCancelled, base > 0, peak > base {
+                previousPeakRise = max(previousPeakRise ?? 0, peak - base)
+            }
+            if result != nil { sample("Load + decode", peak: peak) }
+        }
+        if CompactUltraModel.personal, result != nil,
+           Self.memory().available < 40 * KeyboardParakeetBudget.megabyte {
+            await trimForCompact()
+        }
         let lean = CompactUltraBudget.lean
         // Downloaded, paused packs cost no inference workspace. English review,
         // when enabled, can still open the typing decoder immediately after us.
@@ -357,12 +406,16 @@ final class KeyboardParakeet {
         if result == nil || Task.isCancelled || !keep {
             release(reason: "compact turn complete")
             await cleanupTask?.value
+            if CompactUltraModel.personal { await trimForCompact() }
+            sample("Released")
+        } else {
+            sample("Retained")
         }
         KeyboardProbeLog.shared.write("compact Ultra retained=\(loaded?.compact == true) \(Self.memory())")
         return result
     }
 
-    private func loadCompactAfterCapture(_ choice: Choice) async {
+    private func loadCompactAfterCapture(_ choice: Choice, beforeLoad: @MainActor () -> Void) async {
         guard loadTask == nil else { return }
         if loaded != nil {
             release(reason: "switch to compact Ultra")
@@ -370,12 +423,21 @@ final class KeyboardParakeet {
         }
         // Let the stopped WebKit view retire before compiling the encoder.
         try? await Task.sleep(for: .milliseconds(350))
-        if !CompactUltraBudget.canLoad(Self.memory().available) {
+        let trimmed = !CompactUltraBudget.canLoad(Self.memory().available)
+        if trimmed {
+            sample("Before trim")
+            if CompactUltraModel.personal {
+                KeyboardNeuralLM.shared.yieldForDictation()
+                await KeyboardNeuralLM.shared.waitForRelease()
+                await trimForCompact()
+            }
             try? await Task.sleep(for: .milliseconds(650))
+            sample("After trim")
         }
         guard !Task.isCancelled, Self.choice() == choice,
               !KeyboardLocalDictation.microphoneInUse else { return }
-        warmUp(afterCapture: true)
+        beforeLoad()
+        warmUp(afterCapture: true, trimmed: trimmed)
         if let pending = loadTask {
             let start = ProcessInfo.processInfo.systemUptime
             while loadTask != nil {
@@ -423,7 +485,10 @@ final class KeyboardParakeet {
                 footprint: before.footprint, available: before.available, audioSeconds: audioSeconds
             )
         guard fits else {
-            if compact { compactFailure = .memory }
+            if compact {
+                compactFailure = .memory
+                sample("Decode blocked")
+            }
             return fallback("short of memory for \(String(format: "%.0f", audioSeconds)) s of audio")
         }
         isTranscribing = true
@@ -454,6 +519,7 @@ final class KeyboardParakeet {
             ranOK = true
             let seconds = Date().timeIntervalSince(started)
             let peak = sampler.stop()
+            if compact { sample("Decoded", peak: peak) }
             let text = result.text.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !text.isEmpty else {
                 if compact { compactFailure = .silent }
@@ -479,6 +545,8 @@ final class KeyboardParakeet {
     /// iOS warned the keyboard about memory: the model goes, now or once its transcription
     /// ends, and no new load starts in this process for `reloadAfterWarning`.
     func handleMemoryWarning() {
+        previousPeakRise = nil
+        sample("iOS warning")
         pressureUntil = ProcessInfo.processInfo.systemUptime + Self.reloadAfterWarning
         memoryWarnedAt = Date()
         if let inFlight = loadTask {

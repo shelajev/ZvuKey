@@ -344,6 +344,7 @@ struct CopeyKeySetup: View {
     @Environment(\.openURL) private var openURL
     @State private var oldEncoder = false
     @State private var removalFailed = false
+    @State private var readings: [String] = []
     private let compact = CompactUltraDownload.shared
 
     private var legacy: URL { SpeechModelStore.parakeetUltra.appendingPathComponent("Encoder.mlmodelc") }
@@ -383,6 +384,15 @@ struct CopeyKeySetup: View {
                     NavigationLink("Typing and swipe") { KeyboardSettingsPage(fullAccessOn: monitor.fullAccessOn) }
                     Text("Swipe the space bar to switch English and Russian. Tap the microphone in the keyboard to dictate.")
                 }
+                #if DEBUG
+                if !readings.isEmpty {
+                    Section("Keyboard memory · MiB · newest first") {
+                        ForEach(readings.indices.reversed(), id: \.self) { i in
+                            Text(verbatim: readings[i]).font(.caption.monospacedDigit())
+                        }
+                    }
+                }
+                #endif
                 if oldEncoder && compact.installed && compact.progress == nil {
                     Section("Storage") {
                         Button("Remove unused standard encoder", role: .destructive) {
@@ -401,6 +411,7 @@ struct CopeyKeySetup: View {
             .onChange(of: phase, initial: true) { _, value in
                 guard value == .active, shared else { return }
                 monitor.refresh()
+                readings = KeyboardBridge.sharedDefaults?.stringArray(forKey: CompactUltraBudget.memoryHistoryKey) ?? []
                 oldEncoder = FileManager.default.fileExists(atPath: legacy.path)
                 compact.refresh()
                 if compact.installed {

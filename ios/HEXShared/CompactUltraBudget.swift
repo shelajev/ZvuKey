@@ -30,7 +30,19 @@ nonisolated enum CompactUltraBudget {
     static let captureReserve = 18 * mib
 
     /// Unknown headroom is a reason to take the ordinary fallback.
-    static func canLoad(_ available: Int) -> Bool { available >= 48 * mib }
+    static func canLoad(_ available: Int, settledRetry: Bool = false) -> Bool {
+        available >= (settledRetry ? 46 : 48) * mib
+    }
+
+    /// The small retry allowance is only for a recent successful run of the
+    /// same encoder in this process, after trimming and rechecking memory.
+    static func mayRetry(previousPeakRise: Int?, pressure: Bool, purging: Bool, free: Int) -> Bool {
+        guard let rise = previousPeakRise, rise > 0, !pressure, !purging,
+              canLoad(free, settledRetry: true) else { return false }
+        return free - reserve >= rise
+    }
+
+    static let memoryHistoryKey = "copeyKey.memory.v1"
 
     /// Leave room for a fresh WebKit page (32 MiB) and the fork's typing caches.
     static func canRetain(
