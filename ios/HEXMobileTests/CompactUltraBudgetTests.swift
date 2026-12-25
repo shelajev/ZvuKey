@@ -105,6 +105,17 @@ final class CompactUltraBudgetTests: XCTestCase {
         for plan in excluded { XCTAssertNil(plan.compactUltraLanguage) }
     }
 
+    func testPersonalResidencyProtectsNextCapture() {
+        let mib = KeyboardParakeetBudget.megabyte
+        XCTAssertFalse(CompactUltraBudget.canRetain(32 * mib - 1, personal: true))
+        XCTAssertTrue(CompactUltraBudget.canRetain(32 * mib, captureCost: 20 * mib, personal: true))
+        XCTAssertFalse(CompactUltraBudget.canRetain(32 * mib, captureCost: 20 * mib + 1, personal: true))
+        XCTAssertTrue(CompactUltraBudget.canRetain(35 * mib, personal: true))
+        XCTAssertFalse(CompactUltraBudget.canRetain(35 * mib))
+        XCTAssertFalse(CompactUltraBudget.canRetain(45 * mib, recentPressure: true, personal: true))
+        XCTAssertFalse(CompactUltraBudget.canRetain(45 * mib, extraModels: true, personal: true))
+    }
+
     func testLiveBudgetAndWindowEdges() {
         let mib = KeyboardParakeetBudget.megabyte
         XCTAssertFalse(CompactUltraBudget.canLoad(0))

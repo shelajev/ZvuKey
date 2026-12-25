@@ -45,11 +45,13 @@ nonisolated enum CompactUltraBudget {
 
     static let memoryHistoryKey = "copeyKey.memory.v1"
 
-    /// Leave room for a fresh WebKit page (32 MiB) and the fork's typing caches.
+    /// CopeyKey can reuse a reset manager when a fresh microphone still fits.
+    /// Keep the larger margin in the full keyboard profile.
     static func canRetain(
-        _ available: Int, captureCost: Int = 0, recentPressure: Bool = false, extraModels: Bool = false
+        _ available: Int, captureCost: Int = 0, recentPressure: Bool = false, extraModels: Bool = false,
+        personal: Bool = false
     ) -> Bool {
-        guard !recentPressure, !extraModels, available >= 40 * mib else { return false }
+        guard !recentPressure, !extraModels, available >= (personal ? 32 : 40) * mib else { return false }
         return available - reserve >= max(0, captureCost)
     }
 

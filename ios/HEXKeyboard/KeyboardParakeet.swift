@@ -90,7 +90,7 @@ final class KeyboardParakeet {
 
     // Keep only numeric memory readings and fixed stage labels. The app can
     // display these without enabling typing logs or sharing dictated content.
-    func sample(_ stage: StaticString, peak: Int = 0) {
+    func sample(_ stage: StaticString, peak: Int = 0, elapsed: TimeInterval? = nil, micCost: Int? = nil) {
         #if DEBUG
         guard CompactUltraModel.personal, let store = KeyboardBridge.sharedDefaults else { return }
         let m = Self.memory()
@@ -99,7 +99,9 @@ final class KeyboardParakeet {
                              Self.mb(m.available), Self.mb(m.footprint))
         let peakText = peak > 0 ? String(format: " · %.2f peak", Self.mb(peak)) : ""
         let context = " · pid \(ProcessInfo.processInfo.processIdentifier) · views \(KeyboardViewController.liveInputViewCount)"
-        history.append(reading + peakText + context)
+        let duration = elapsed.map { String(format: " · %.0f ms", $0 * 1000) } ?? ""
+        let mic = micCost.map { String(format: " · %.2f mic", Self.mb($0)) } ?? ""
+        history.append(reading + peakText + duration + mic + context)
         store.set(Array(history.suffix(24)), forKey: CompactUltraBudget.memoryHistoryKey)
         #endif
     }
@@ -111,7 +113,7 @@ final class KeyboardParakeet {
     }
 
     func beginCompactCapture(free: Int) {
-        sample("Capture")
+        sample(loaded?.compact == true ? "Capture resident" : "Capture")
         captureStartFree = free
         captureCost = 0
     }
@@ -368,14 +370,20 @@ final class KeyboardParakeet {
         if CompactUltraBudget.lean {
             await RussianGrammar.shared.waitForIdle()
         }
-        let loading = loaded?.compact != true || KeyboardParakeetSettings().purgesCompiled
+        let turnStart = ProcessInfo.processInfo.systemUptime
+        let loading = loaded?.compact != true || (CompactUltraModel.personal && KeyboardParakeetSettings().purgesCompiled)
         let peakSampler = loading && CompactUltraModel.personal && _isDebugAssertConfiguration() ? FootprintPeak() : nil
         var base = 0
-        if loaded?.compact != true || (CompactUltraModel.personal && KeyboardParakeetSettings().purgesCompiled) {
+        if loading {
             await loadCompactAfterCapture(choice) {
                 base = Self.memory().footprint
                 peakSampler?.start()
             }
+        } else if CompactUltraModel.personal,
+                  Self.memory().available < KeyboardParakeetBudget.transcribeHeadroom(audioSeconds: audioSeconds) {
+            // Let capture buffers retire before the normal duration-dependent decode check.
+            await trimForCompact()
+            try? await Task.sleep(for: .milliseconds(350))
         }
         guard !Task.isCancelled, Self.choice() == choice, !KeyboardLocalDictation.microphoneInUse else {
             _ = peakSampler?.stop()
@@ -390,7 +398,9 @@ final class KeyboardParakeet {
             if result != nil, !Task.isCancelled, base > 0, peak > base {
                 previousPeakRise = max(previousPeakRise ?? 0, peak - base)
             }
-            if result != nil { sample("Load + decode", peak: peak) }
+            if result != nil { sample("Load + decode", peak: peak, elapsed: ProcessInfo.processInfo.systemUptime - turnStart) }
+        } else if !loading, result != nil {
+            sample("Reused", elapsed: ProcessInfo.processInfo.systemUptime - turnStart)
         }
         if CompactUltraModel.personal, result != nil,
            Self.memory().available < 40 * KeyboardParakeetBudget.megabyte {
@@ -400,18 +410,21 @@ final class KeyboardParakeet {
         // Downloaded, paused packs cost no inference workspace. English review,
         // when enabled, can still open the typing decoder immediately after us.
         let extraModels = lean && !CompactUltraModel.personal && RussianReviewSettings().mode?.englishSpelling == true
-        let keep = CompactUltraBudget.canRetain(
-            Self.memory().available, captureCost: lean ? captureCost : 0,
-            recentPressure: lean && ProcessInfo.processInfo.systemUptime < pressureUntil,
-            extraModels: extraModels
+        let personal = CompactUltraModel.personal
+        let constrained = personal || lean
+        let keep = loaded?.compact == true && CompactUltraBudget.canRetain(
+            Self.memory().available, captureCost: constrained ? captureCost : 0,
+            recentPressure: constrained && ProcessInfo.processInfo.systemUptime < pressureUntil,
+            extraModels: extraModels || (personal && KeyboardParakeetSettings().purgesCompiled),
+            personal: personal
         )
         if result == nil || Task.isCancelled || !keep {
             release(reason: "compact turn complete")
             await cleanupTask?.value
             if CompactUltraModel.personal { await trimForCompact() }
-            sample("Released")
+            sample("Released", micCost: captureCost)
         } else {
-            sample("Retained")
+            sample("Retained", micCost: captureCost)
         }
         KeyboardProbeLog.shared.write("compact Ultra retained=\(loaded?.compact == true) \(Self.memory())")
         return result
@@ -463,6 +476,7 @@ final class KeyboardParakeet {
         guard free < CompactUltraBudget.captureReserve else { return }
         pressureUntil = ProcessInfo.processInfo.systemUptime + 60
         guard loaded?.compact == true, !isTranscribing else { return }
+        sample("Mic pressure", micCost: captureCost)
         release(reason: "compact capture pressure")
     }
 
