@@ -206,7 +206,9 @@ final class KeyboardLocalDictation {
         if next.isHoldingAudioSession {
             Self.activeAudioHolders.insert(ownerID)
         } else {
-            Self.activeAudioHolders.remove(ownerID)
+            if Self.activeAudioHolders.remove(ownerID) != nil && Self.activeAudioHolders.isEmpty {
+                KeyboardParakeet.shared.finishCompactCapture()
+            }
         }
         let newPhase = next.phase
         if case .idle = newPhase {
@@ -457,7 +459,9 @@ final class KeyboardLocalDictation {
 
     private static func ownerDidDeinit(_ id: Int) {
         warmDucking.end(owner: id)
-        activeAudioHolders.remove(id)
+        if activeAudioHolders.remove(id) != nil && activeAudioHolders.isEmpty {
+            KeyboardParakeet.shared.finishCompactCapture()
+        }
         if let dedicated = dedicatedCaptures.removeValue(forKey: id) {
             dedicated.stop(discardPendingBuffer: true)
             dedicated.tearDown()
@@ -668,10 +672,13 @@ final class KeyboardLocalDictation {
             watch: KeyboardCaptureWatch(startedAt: requestedTime),
             resources: .awaitingAudioSession(timeline: timeline)
         )
+        let measure = KeyboardParakeet.usesCompactUltra
+        let baseline = measure ? os_proc_available_memory() : 0
         guard let capture = acquireCaptureForStart(in: host) else {
             fail(UserFacingError.Context.microphone.fallback, detail: "No memory or slot for secondary capture web view")
             return nil
         }
+        if measure { KeyboardParakeet.shared.beginCompactCapture(free: baseline) }
         setSession(armed ? .armed(.capturing(state)) : .active(state))
         capture.onEvent = { [weak self] event in
             self?.handle(event, jobID: jobID, requestedAt: requestedAt)
@@ -1308,6 +1315,16 @@ final class KeyboardLocalDictation {
                 let steps = await pipeline.run(result.text, translationSource: result.language.locale.language)
                 let translated = steps.translated
                 let text = steps.formatted
+                #if DEBUG
+                if result.recognizer == .compactUltra, TypingLogSettings().isEnabled,
+                   !KeyboardIncognito.isOn(in: KeyboardBridge.sharedDefaults) {
+                    let rawScript = CompactUltraBudget.script(result.text)
+                    let finalScript = CompactUltraBudget.script(text)
+                    KeyboardProbeLog.shared.write(
+                        "compact scripts raw=\(rawScript) final=\(finalScript) translated=\(translated != nil)"
+                    )
+                }
+                #endif
                 KeyboardProbeLog.shared.write("transcribed in \(String(format: "%.2f", Date().timeIntervalSince(started))) s: \(text.count) chars \(KeyboardProbeLog.memory())")
                 if let failure = steps.translationFailure {
                     KeyboardProbeLog.shared.write("pasted as spoken: \(failure.source)->\(failure.target) \(failure.reason.rawValue) \(failure.detail ?? "")")

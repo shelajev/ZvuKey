@@ -68,4 +68,32 @@ final class CompactUltraBudgetTests: XCTestCase {
         XCTAssertTrue(CompactUltraBudget.accepts(90))
         XCTAssertFalse(CompactUltraBudget.accepts(90 + 1.0 / 16000))
     }
+
+    func testLeanModeUsesTheMeasuredLimitFirst() {
+        let gib: UInt64 = 1 << 30
+        let mib = KeyboardParakeetBudget.megabyte
+        XCTAssertTrue(CompactUltraBudget.constrained(limit: 77 * mib, physical: 8 * gib))
+        XCTAssertFalse(CompactUltraBudget.constrained(limit: 131 * mib, physical: 6 * gib))
+        XCTAssertTrue(CompactUltraBudget.constrained(limit: nil, physical: 6 * gib))
+        XCTAssertFalse(CompactUltraBudget.constrained(limit: nil, physical: 8 * gib))
+    }
+
+    func testLeaveSpaceForObservedCaptureAndCompetingWork() {
+        let mib = KeyboardParakeetBudget.megabyte
+        XCTAssertTrue(CompactUltraBudget.canRetain(42 * mib, captureCost: 30 * mib))
+        XCTAssertFalse(CompactUltraBudget.canRetain(42 * mib, captureCost: 31 * mib))
+        XCTAssertFalse(CompactUltraBudget.canRetain(50 * mib, recentPressure: true))
+        XCTAssertFalse(CompactUltraBudget.canRetain(50 * mib, extraModels: true))
+    }
+
+    func testAutomaticPreservesBothScripts() {
+        XCTAssertNil(CompactUltraBudget.hint(nil))
+        XCTAssertNil(CompactUltraBudget.hint("et-EE"))
+        XCTAssertEqual(CompactUltraBudget.hint("ru-RU"), "ru")
+        XCTAssertEqual(CompactUltraBudget.hint("en_US"), "en")
+        XCTAssertEqual(CompactUltraBudget.script("Встреча в 15"), "cyrillic")
+        XCTAssertEqual(CompactUltraBudget.script("Отправь pull request"), "mixed")
+        XCTAssertEqual(CompactUltraBudget.script("Hello!"), "latin")
+        XCTAssertEqual(CompactUltraBudget.script("123"), "other")
+    }
 }

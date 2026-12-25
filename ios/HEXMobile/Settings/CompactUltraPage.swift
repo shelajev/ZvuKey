@@ -198,6 +198,17 @@ struct CompactUltraPage: View {
             After you stop, look for Compact Ultra above the keys. Apple Speech means the keyboard \
             used its fallback.
             """)
+            if CompactUltraBudget.lean {
+                SettingsSectionHeader(title: "Low memory mode")
+                note("""
+                Swipe typing and basic corrections stay available. Downloaded Russian grammar and \
+                punctuation checks pause while Compact Ultra is on. Turn it off to use them again.
+                """)
+                note("""
+                Use Automatic for mixed Russian and English. Choose Russian or English to request \
+                a single writing system where the decoder supports it.
+                """)
+            }
             SettingsSectionHeader(title: "Limits")
             note("""
             No live words. The first result can take several seconds. Check for missed or repeated \

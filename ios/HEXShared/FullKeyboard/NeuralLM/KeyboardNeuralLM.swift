@@ -294,6 +294,13 @@ nonisolated final class KeyboardNeuralLM: TypingLMScoring, @unchecked Sendable {
         dispatch { [self] in runtime = nil }
     }
 
+    /// Let pending work release its model without blocking the keyboard thread.
+    func waitForRelease() async {
+        await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
+            queue.async { done.resume() }
+        }
+    }
+
     /// For tests: returns once everything asked so far has run.
     func waitUntilIdle() {
         queue.sync {}

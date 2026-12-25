@@ -79,6 +79,27 @@ final class KeyboardParakeet {
 
     private(set) var compactBusy = false
     private var cleanupTask: Task<Void, Never>?
+    private var captureStartFree: Int?
+    private var captureCost = 0
+    private var pressureUntil: TimeInterval = 0
+
+    func beginCompactCapture(free: Int) {
+        captureStartFree = free
+        captureCost = 0
+    }
+
+    func finishCompactCapture() {
+        captureStartFree = nil
+    }
+
+    /// Called only on an idle, memory-blocked route. Never start a microphone
+    /// here or interfere with another controller's active capture or load.
+    func recoverIdleHeadroom() async {
+        guard !Task.isCancelled, !compactBusy, !isTranscribing, !KeyboardLocalDictation.microphoneInUse else { return }
+        pressureUntil = ProcessInfo.processInfo.systemUptime + 60
+        if loaded?.compact == true { release(reason: "reserve next microphone") }
+        await cleanupTask?.value
+    }
 
     static var usesCompactUltra: Bool {
         CompactUltraModel.included && CompactUltraSettings().isEnabled && choice()?.compactEncoder != nil
@@ -299,6 +320,9 @@ final class KeyboardParakeet {
         compactBusy = true
         defer { compactBusy = false }
         await cleanupTask?.value
+        if CompactUltraBudget.lean {
+            await RussianGrammar.shared.waitForIdle()
+        }
         if loaded?.compact != true { await loadCompactAfterCapture(choice) }
         guard !Task.isCancelled, Self.choice() == choice, !KeyboardLocalDictation.microphoneInUse else {
             releaseForOtherModel()
@@ -307,7 +331,16 @@ final class KeyboardParakeet {
         }
         KeyboardProbeLog.shared.write("compact Ultra before decode \(Self.memory())")
         let result = await decode(url, audioSeconds: audioSeconds, choice: choice)
-        if result == nil || Task.isCancelled || !CompactUltraBudget.canRetain(Self.memory().available) {
+        let lean = CompactUltraBudget.lean
+        // Downloaded, paused packs cost no inference workspace. English review,
+        // when enabled, can still open the typing decoder immediately after us.
+        let extraModels = lean && RussianReviewSettings().mode?.englishSpelling == true
+        let keep = CompactUltraBudget.canRetain(
+            Self.memory().available, captureCost: lean ? captureCost : 0,
+            recentPressure: lean && ProcessInfo.processInfo.systemUptime < pressureUntil,
+            extraModels: extraModels
+        )
+        if result == nil || Task.isCancelled || !keep {
             release(reason: "compact turn complete")
             await cleanupTask?.value
         }
@@ -344,8 +377,14 @@ final class KeyboardParakeet {
     }
 
     func shedCompactModelIfNeeded() {
-        guard loaded?.compact == true, !isTranscribing,
-              Self.memory().available < CompactUltraBudget.captureReserve else { return }
+        guard captureStartFree != nil || loaded?.compact == true else { return }
+        let free = Self.memory().available
+        if let start = captureStartFree, free > 0 {
+            captureCost = max(captureCost, start - free)
+        }
+        guard free < CompactUltraBudget.captureReserve else { return }
+        pressureUntil = ProcessInfo.processInfo.systemUptime + 60
+        guard loaded?.compact == true, !isTranscribing else { return }
         release(reason: "compact capture pressure")
     }
 
@@ -390,7 +429,8 @@ final class KeyboardParakeet {
         do {
             let manager = loaded.manager
             let result = try await KeyboardParakeetLoader.transcribe(
-                manager, file: url, seconds: audioSeconds, compact: compact
+                manager, file: url, seconds: audioSeconds, compact: compact,
+                explicitLanguage: compact ? LanguageSettings().dictationLanguage : nil
             )
             try Task.checkCancellation()
             ranOK = true
@@ -418,6 +458,7 @@ final class KeyboardParakeet {
     /// iOS warned the keyboard about memory: the model goes, now or once its transcription
     /// ends, and no new load starts in this process for `reloadAfterWarning`.
     func handleMemoryWarning() {
+        pressureUntil = ProcessInfo.processInfo.systemUptime + Self.reloadAfterWarning
         memoryWarnedAt = Date()
         if let inFlight = loadTask {
             loadTask = nil

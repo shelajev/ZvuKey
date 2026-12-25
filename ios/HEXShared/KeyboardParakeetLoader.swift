@@ -67,15 +67,17 @@ nonisolated enum KeyboardParakeetLoader {
     }
 
     static func transcribe(
-        _ manager: AsrManager, file: URL, seconds: Double, compact: Bool
+        _ manager: AsrManager, file: URL, seconds: Double, compact: Bool, explicitLanguage: String? = nil
     ) async throws -> ASRResult {
         try Task.checkCancellation()
         let layers = await manager.decoderLayerCount
         var state = TdtDecoderState.make(decoderLayers: layers)
+        let hint = compact ? CompactUltraBudget.hint(explicitLanguage) : nil
+        let filter = hint.flatMap { Language(rawValue: $0) }
         let result: ASRResult = if compact, CompactUltraBudget.needsWindows(seconds) {
-            try await manager.transcribeDiskBacked(file, decoderState: &state)
+            try await manager.transcribeDiskBacked(file, decoderState: &state, language: filter)
         } else {
-            try await manager.transcribe(file, decoderState: &state)
+            try await manager.transcribe(file, decoderState: &state, language: filter)
         }
         if compact { await manager.reset() }
         return result

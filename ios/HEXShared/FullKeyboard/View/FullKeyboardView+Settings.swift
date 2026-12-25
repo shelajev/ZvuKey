@@ -84,7 +84,7 @@ extension FullKeyboardView {
     /// three held-out sets, so even a stale App Group preference must not select it in release.
     func syncSmartContext(_ settings: FullKeyboardSettings) {
         #if DEBUG
-        let model: KeyboardNeuralLM? = settings.smartContextAutocorrect && TypingLMHardwareGate.isEligible() ? .shared : nil
+        let model: KeyboardNeuralLM? = !CompactUltraBudget.lean && settings.smartContextAutocorrect && TypingLMHardwareGate.isEligible() ? .shared : nil
         #else
         let model: KeyboardNeuralLM? = nil
         #endif

@@ -15,6 +15,7 @@ struct DictationSettingsPage: View {
     @State private var speechModel = SpeechModelChoice.current
     /// Keep mic warm stays on the page once picked, even Off where it would hide.
     @State private var keepsWarmRow = false
+    @State private var showExtras = false
     @State private var showsModels = SettingsSnapshotFixture.opensGigaAM
 
     private var showsStyleFormatting: Bool {
@@ -90,6 +91,138 @@ struct DictationSettingsPage: View {
         }
     }
 
+    @ViewBuilder private var formattingOptions: some View {
+        SettingsSectionHeader(title: "Formatting")
+
+        SettingsCard {
+            RussianReviewRow(style: dictation.style)
+            SettingsDivider()
+            // After the style, on every path (`DictationPipeline`). Casual lowercases sentence
+            // starts by itself, which read as this switch not working (TestFlight build 149).
+            SettingsToggleRow(
+                title: String(localized: "Lowercase"),
+                detail: dictation.style == .casual
+                    ? String(localized: "Casual starts sentences lowercase anyway. Pick Polished for capitals.")
+                    : nil,
+                isOn: toggleBinding(
+                    { DictationLowercaseSettings().isEnabled },
+                    { DictationLowercaseSettings().isEnabled = $0 }
+                )
+            )
+
+            SettingsDivider()
+
+            // Inside the style, on every path (`SpokenLists`).
+            SettingsToggleRow(
+                title: String(localized: "Format lists"),
+                detail: String(localized: "Say “first, second” or “bullet” for a list"),
+                isOn: toggleBinding(
+                    { DictationListSettings().isEnabled },
+                    { DictationListSettings().isEnabled = $0 }
+                )
+            )
+
+            // Spoken punctuation, Numbers as digits, and End with a period are ignored in
+            // Verbatim, so hide them when Verbatim is active.
+            if showsStyleFormatting {
+                SettingsDivider()
+
+                SettingsToggleRow(
+                    title: String(localized: "Spoken punctuation"),
+                    detail: String(localized: "Say “comma” or “question mark”"),
+                    isOn: toggleBinding(
+                        { DictationPunctuationSettings().isEnabled },
+                        { DictationPunctuationSettings().isEnabled = $0 }
+                    )
+                )
+
+                SettingsDivider()
+
+                SettingsToggleRow(
+                    title: String(localized: "Numbers as digits"),
+                    detail: String(localized: "“Five point five” becomes 5.5"),
+                    isOn: toggleBinding(
+                        { DictationNumberSettings().isEnabled },
+                        { DictationNumberSettings().isEnabled = $0 }
+                    )
+                )
+
+                SettingsDivider()
+
+                SettingsToggleRow(
+                    title: String(localized: "End with a period"),
+                    detail: String(localized: "Off still keeps ? and !"),
+                    isOn: toggleBinding(
+                        { DictationPeriodSettings().isEnabled },
+                        { DictationPeriodSettings().isEnabled = $0 }
+                    )
+                )
+            }
+        }
+
+        // While the keyboard records by itself (iOS 26 and later): one 3-way choice for live
+        // words instead of two interacting switches.
+        if #available(iOS 26.0, *), !dictation.engine.isGigaAM {
+            SettingsCard {
+                SettingsAdaptiveRow(
+                    title: String(localized: "Live words"),
+                    detail: liveMode.detail
+                ) {
+                    SettingsSegments(
+                        items: LiveDictationMode.allCases,
+                        selected: liveMode,
+                        label: \.label,
+                        onSelect: { mode in
+                            mode.write()
+                            revision += 1
+                        }
+                    )
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 10)
+                .frame(minHeight: 50)
+            }
+        }
+
+        SettingsCard {
+            SettingsToggleRow(
+                title: String(localized: "Clean up what I say"),
+                detail: String(localized: "Drops ums, repeats and corrected words"),
+                isOn: toggleBinding(
+                    { CleanupTaggerSettings().isEnabled },
+                    { enabled in
+                        CleanupTaggerSettings().isEnabled = enabled
+                        if enabled {
+                            CleanupV3Engine.shared.prepare()
+                        } else {
+                            CleanupV3Engine.shared.unload()
+                        }
+                    }
+                )
+            )
+
+            SettingsDivider()
+
+            SettingsToggleRow(
+                title: String(localized: "Custom vocabulary"),
+                detail: String(localized: "Spell names and terms your way"),
+                isOn: toggleBinding(
+                    { CustomVocabularySettings().isEnabled },
+                    { CustomVocabularySettings().isEnabled = $0 }
+                )
+            )
+
+            if customVocabularyOn {
+                CustomVocabularyEditor()
+                    .padding(.horizontal, 16)
+                    .padding(.top, 2)
+                    .padding(.bottom, 14)
+            }
+
+            HexWordsRows(isOn: customVocabularyOn)
+        }
+    }
+
     var body: some View {
         SettingsPageScaffold(title: "Dictation", startsAt: opensAtSpeechModel ? Self.speechModelRow : nil) {
             SettingsSectionHeader(title: "Speech model")
@@ -132,134 +265,12 @@ struct DictationSettingsPage: View {
                     .frame(minHeight: 50)
             }
 
-            SettingsSectionHeader(title: "Formatting")
-
-            SettingsCard {
-                RussianReviewRow(style: dictation.style)
-                SettingsDivider()
-                // After the style, on every path (`DictationPipeline`). Casual lowercases sentence
-                // starts by itself, which read as this switch not working (TestFlight build 149).
-                SettingsToggleRow(
-                    title: String(localized: "Lowercase"),
-                    detail: dictation.style == .casual
-                        ? String(localized: "Casual starts sentences lowercase anyway. Pick Polished for capitals.")
-                        : nil,
-                    isOn: toggleBinding(
-                        { DictationLowercaseSettings().isEnabled },
-                        { DictationLowercaseSettings().isEnabled = $0 }
-                    )
-                )
-
-                SettingsDivider()
-
-                // Inside the style, on every path (`SpokenLists`).
-                SettingsToggleRow(
-                    title: String(localized: "Format lists"),
-                    detail: String(localized: "Say “first, second” or “bullet” for a list"),
-                    isOn: toggleBinding(
-                        { DictationListSettings().isEnabled },
-                        { DictationListSettings().isEnabled = $0 }
-                    )
-                )
-
-                // Spoken punctuation, Numbers as digits, and End with a period are ignored in
-                // Verbatim, so hide them when Verbatim is active.
-                if showsStyleFormatting {
-                    SettingsDivider()
-
-                    SettingsToggleRow(
-                        title: String(localized: "Spoken punctuation"),
-                        detail: String(localized: "Say “comma” or “question mark”"),
-                        isOn: toggleBinding(
-                            { DictationPunctuationSettings().isEnabled },
-                            { DictationPunctuationSettings().isEnabled = $0 }
-                        )
-                    )
-
-                    SettingsDivider()
-
-                    SettingsToggleRow(
-                        title: String(localized: "Numbers as digits"),
-                        detail: String(localized: "“Five point five” becomes 5.5"),
-                        isOn: toggleBinding(
-                            { DictationNumberSettings().isEnabled },
-                            { DictationNumberSettings().isEnabled = $0 }
-                        )
-                    )
-
-                    SettingsDivider()
-
-                    SettingsToggleRow(
-                        title: String(localized: "End with a period"),
-                        detail: String(localized: "Off still keeps ? and !"),
-                        isOn: toggleBinding(
-                            { DictationPeriodSettings().isEnabled },
-                            { DictationPeriodSettings().isEnabled = $0 }
-                        )
-                    )
+            if CompactUltraBudget.lean {
+                DisclosureGroup("Formatting, review, live words and vocabulary", isExpanded: $showExtras) {
+                    formattingOptions
                 }
-            }
-
-            // While the keyboard records by itself (iOS 26 and later): one 3-way choice for live
-            // words instead of two interacting switches.
-            if #available(iOS 26.0, *), !dictation.engine.isGigaAM {
-                SettingsCard {
-                    SettingsAdaptiveRow(
-                        title: String(localized: "Live words"),
-                        detail: liveMode.detail
-                    ) {
-                        SettingsSegments(
-                            items: LiveDictationMode.allCases,
-                            selected: liveMode,
-                            label: \.label,
-                            onSelect: { mode in
-                                mode.write()
-                                revision += 1
-                            }
-                        )
-                    }
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 10)
-                    .frame(minHeight: 50)
-                }
-            }
-
-            SettingsCard {
-                SettingsToggleRow(
-                    title: String(localized: "Clean up what I say"),
-                    detail: String(localized: "Drops ums, repeats and corrected words"),
-                    isOn: toggleBinding(
-                        { CleanupTaggerSettings().isEnabled },
-                        { enabled in
-                            CleanupTaggerSettings().isEnabled = enabled
-                            if enabled {
-                                CleanupV3Engine.shared.prepare()
-                            } else {
-                                CleanupV3Engine.shared.unload()
-                            }
-                        }
-                    )
-                )
-
-                SettingsDivider()
-
-                SettingsToggleRow(
-                    title: String(localized: "Custom vocabulary"),
-                    detail: String(localized: "Spell names and terms your way"),
-                    isOn: toggleBinding(
-                        { CustomVocabularySettings().isEnabled },
-                        { CustomVocabularySettings().isEnabled = $0 }
-                    )
-                )
-
-                if customVocabularyOn {
-                    CustomVocabularyEditor()
-                        .padding(.horizontal, 16)
-                        .padding(.top, 2)
-                        .padding(.bottom, 14)
-                }
-
-                HexWordsRows(isOn: customVocabularyOn)
+            } else {
+                formattingOptions
             }
 
             // Keep mic warm and the microphone itself, apart from the speech model.

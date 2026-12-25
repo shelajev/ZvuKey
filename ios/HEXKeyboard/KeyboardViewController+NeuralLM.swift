@@ -12,7 +12,7 @@ extension KeyboardViewController {
     /// aside, makes this a no-op; turned off, `FullKeyboardView.syncSmartContext` lets it go.
     func syncTypingLM(shown: Bool, memoryWarned: Bool) {
         #if DEBUG
-        guard shown, mayRunOptionalWork, hasFullAccess, TypingLMHardwareGate.isEligible(),
+        guard shown, mayRunOptionalWork, !CompactUltraBudget.lean, hasFullAccess, TypingLMHardwareGate.isEligible(),
               FullKeyboardSettings().smartContextAutocorrect,
               !KeyboardParakeet.shared.isLoading,
               !KeyboardCohereNano.shared.isLoading else { return }

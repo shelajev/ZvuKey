@@ -30,6 +30,7 @@ final class RecordingWaveformView: UIView {
     private let proxy = DisplayLinkProxy()
     private var displayLink: CADisplayLink?
     private var lastFrame: CFTimeInterval = 0
+    private var refreshRate: Float = 30
     private var envelope = RecordingEnvelope()
     #if DEBUG
     private let demo = ProcessInfo.processInfo.arguments.contains("--snap-state")
@@ -74,7 +75,12 @@ final class RecordingWaveformView: UIView {
         }
         guard displayLink == nil else { return }
         let link = CADisplayLink(target: proxy, selector: #selector(DisplayLinkProxy.tick(_:)))
-        link.preferredFrameRateRange = CAFrameRateRange(minimum: 30, maximum: 30, preferred: 30)
+        #if ZVUKEY_KEYBOARD
+        refreshRate = CompactUltraBudget.lean ? 10 : 30
+        #endif
+        link.preferredFrameRateRange = CAFrameRateRange(
+            minimum: refreshRate, maximum: refreshRate, preferred: refreshRate
+        )
         displayLink = link
         link.add(to: .main, forMode: .common)
     }
@@ -88,7 +94,7 @@ final class RecordingWaveformView: UIView {
     }
 
     private func tick(_ time: CFTimeInterval) {
-        let interval = 1.0 / 30
+        let interval = 1.0 / Double(refreshRate)
         let delta = lastFrame == 0 ? interval : max(0, time - lastFrame)
         lastFrame = time
         var decibels = loudness()

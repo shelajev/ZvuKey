@@ -23,6 +23,17 @@ actor RussianGrammar {
         self.available = available
     }
 
+    private var pausePacks: Bool {
+        #if ZVUKEY_KEYBOARD
+        return CompactUltraBudget.lean
+        #else
+        return false
+        #endif
+    }
+
+    // A turn through this actor drains any in-flight synchronous ORT request.
+    func waitForIdle() {}
+
     /// Sharing this actor with Proofbird prevents two inference workspaces from
     /// overlapping if the writer taps Quick Fix as a dictation finishes.
     func review(_ text: String, options: RussianReviewOptions) -> String? {
@@ -34,7 +45,7 @@ actor RussianGrammar {
 
     private func punctuationMarks(for words: [String]) -> [Int32] {
         #if ZVUKEY_KEYBOARD || DEBUG
-        guard !words.isEmpty, let punctuation, let id = punctuation.installedID,
+        guard !pausePacks, !words.isEmpty, let punctuation, let id = punctuation.installedID,
               available() >= RussianPunctuation.loadBudget, !Task.isCancelled else { return [] }
         let state = ParakeetLoadGuard(model: "russianPunctuation", build: Self.build + "/" + id.uuidString)
         if punctuationGeneration != id {
@@ -55,13 +66,16 @@ actor RussianGrammar {
     }
 
     func knownWord(_ word: String) -> Bool {
-        guard let pack, pack.installedID != nil,
+        guard !pausePacks, let pack, pack.installedID != nil,
               let forms = try? RussianTable(file: pack.verify("morphology.dat")) else { return false }
         return forms[word] != nil
     }
 
     func check(_ sentence: RussianSentence, spelling: RussianSpelling?) -> QuickFixChecker.Result {
         typealias Result = QuickFixChecker.Result
+        if pausePacks {
+            return Result(correction: nil, source: .basic, note: .limited)
+        }
         guard let pack, let id = pack.installedID else {
             return Result(correction: nil, source: .basic, note: .noPack)
         }

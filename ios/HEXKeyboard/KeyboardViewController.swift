@@ -276,6 +276,7 @@ final class KeyboardViewController: UIInputViewController {
 
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
+        recoveringMemory?.cancel()
         fieldReady = false
         quickFix.dismiss()
         bridge.recordKeyboardHidden(at: Date().timeIntervalSince1970)
@@ -690,6 +691,7 @@ final class KeyboardViewController: UIInputViewController {
         barCoreHaptics = nil
         isShown = false
         isRetired = true
+        recoveringMemory?.cancel()
         launchWork.forEach { $0.cancel() }
         launchWork = []
         liveTyping.keyboardWillHide()
@@ -1065,7 +1067,9 @@ final class KeyboardViewController: UIInputViewController {
             syncTypingLM(shown: isShown, memoryWarned: memoryWarned)
         }
         // The keyboard's own dictation is over: a typing model set aside for it comes back.
-        if !localDictation.isActive { KeyboardNeuralLM.shared.resumeAfterDictation(memoryWarned: memoryWarned) }
+        if !localDictation.isActive, recoveringMemory == nil, !CompactUltraBudget.lean {
+            KeyboardNeuralLM.shared.resumeAfterDictation(memoryWarned: memoryWarned)
+        }
         let effectiveFullAccess = dictationAccess(now: now)
         syncLocalDictationAvailability(access: effectiveFullAccess)
 
@@ -1363,6 +1367,38 @@ final class KeyboardViewController: UIInputViewController {
 
     /// Whether the Dictate and Hex keys dictate in the keyboard; nil until first decided.
     private var localDictationAvailable: Bool?
+    private var recoveringMemory: Task<Void, Never>?
+    private var attemptedRecovery = false
+
+    /// A tight keyboard used to lose its tap handler before it could yield its
+    /// caches. Recover once, then run all routing and permission checks afresh.
+    private func reclaimForCompactCapture() {
+        guard recoveringMemory == nil, !localDictation.isActive,
+              !KeyboardLocalDictation.microphoneInUse, !KeyboardParakeet.shared.compactBusy,
+              isShown, hasFullAccess, !attemptedRecovery,
+              KeyboardParakeet.usesCompactUltra else { return }
+        recoveringMemory = Task { @MainActor [weak self] in
+            guard let self else { return }
+            defer {
+                self.recoveringMemory = nil
+                if Task.isCancelled { self.attemptedRecovery = false }
+            }
+            guard !Task.isCancelled, self.isShown, !self.localDictation.isActive,
+                  !KeyboardLocalDictation.microphoneInUse else { return }
+            self.attemptedRecovery = true
+            KeyboardProbeLog.shared.write("compact reclaim start \(KeyboardProbeLog.memory())")
+            self.fullKeyboard?.handleMemoryWarning()
+            if self.barEmojiLibrary == nil { EmojiLibrary.evictCached() }
+            KeyboardNeuralLM.shared.yieldForDictation()
+            await KeyboardNeuralLM.shared.waitForRelease()
+            guard !Task.isCancelled, self.isShown, !self.localDictation.isActive else { return }
+            await KeyboardParakeet.shared.recoverIdleHeadroom()
+            try? await Task.sleep(for: .milliseconds(150))
+            guard !Task.isCancelled, self.isShown, !self.localDictation.isActive else { return }
+            KeyboardProbeLog.shared.write("compact reclaim finish \(KeyboardProbeLog.memory())")
+            self.syncLocalDictationAvailability(access: self.dictationAccess(now: Date().timeIntervalSince1970))
+        }
+    }
     private var lastAvailabilityNote: TimeInterval = 0
 
     private func chooseSpeech(_ change: (LanguageSettings) -> Void) {
@@ -1415,6 +1451,9 @@ final class KeyboardViewController: UIInputViewController {
                 includeRecentHandoff: false,
                 devReady: localDictation.hasDevCopy
             )
+        // A poll cannot repeatedly purge the keyboard while the same shortage persists.
+        if localDictation.isActive { attemptedRecovery = false }
+        if reason == .memory { reclaimForCompactCapture() }
         let available = reason == nil
         viewModel.opensHexReason = reason
         guard available != localDictationAvailable else { return }
