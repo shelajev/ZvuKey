@@ -381,6 +381,7 @@ struct CopeyKeySetup: View {
                 }
                 Section("Keyboard") {
                     NavigationLink("Languages") { KeyboardLanguagesPage() }
+                    NavigationLink("Learned corrections") { CopeyCorrectionsPage() }
                     NavigationLink("Typing and swipe") { KeyboardSettingsPage(fullAccessOn: monitor.fullAccessOn) }
                     Text("Swipe the space bar to switch English and Russian. Tap the microphone in the keyboard to dictate.")
                 }
@@ -447,5 +448,68 @@ struct PersonalUltraCard: View {
             Text("Repair restores English and Russian and resets failed keyboard loads. Switch keyboards and back to retry.")
                 .font(.footnote).foregroundStyle(.secondary)
         }
+    }
+}
+
+private struct CopeyCorrectionsPage: View {
+    @State private var enabled = TypingJournalSettings().isEnabled
+    @State private var bias = TypingJournalSettings().biasEnabled
+    @State private var disabled = TypingJournalSettings().disabledDictationFixes
+    @State private var snapshot = TypingJournalSnapshot()
+    @State private var failed = false
+
+    var body: some View {
+        List {
+            Section {
+                Toggle("Learn how I type", isOn: $enabled)
+                    .onChange(of: enabled) { _, value in TypingJournalSettings().isEnabled = value }
+                Toggle("Favor learned spellings in speech", isOn: $bias)
+                    .disabled(!enabled)
+                    .onChange(of: bias) { _, value in TypingJournalSettings().biasEnabled = value }
+            } footer: {
+                Text("Correct a dictated word twice the same way within a minute of each dictation. CopeyKey remembers consistent fixes on this device. Speech uses close matches for single words. Turning off speech hints leaves text corrections on.")
+            }
+            ForEach(["en", "ru"], id: \.self) { code in
+                Section(code == "ru" ? "Russian" : "English") {
+                    let fixes = snapshot.personalFixes(code)
+                    if fixes.isEmpty { Text("No confirmed corrections yet").foregroundStyle(.secondary) }
+                    ForEach(fixes) { fix in
+                        Toggle(isOn: applied(fix, code)) {
+                            VStack(alignment: .leading) {
+                                Text(verbatim: "\(fix.heard) → \(fix.meant)")
+                                Text("Corrected \(fix.count) times").font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
+                        .swipeActions(allowsFullSwipe: false) {
+                            Button("Forget", role: .destructive) {
+                                if TypingJournal.forgetPersonalFix(fix, language: code) { reload() }
+                                else { failed = true }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        .navigationTitle("Learned corrections")
+        .onAppear { reload() }
+        .alert("Couldn’t remove the correction", isPresented: $failed) { Button("OK") {} }
+    }
+
+    private func applied(_ fix: DictationLearnedFix, _ code: String) -> Binding<Bool> {
+        let key = code + ":" + fix.id
+        return Binding(get: { !disabled.contains(key) && !disabled.contains(fix.id) }, set: { value in
+            if disabled.remove(fix.id) != nil {
+                disabled.insert((code == "ru" ? "en:" : "ru:") + fix.id)
+            }
+            if value { disabled.remove(key) } else { disabled.insert(key) }
+            TypingJournalSettings().disabledDictationFixes = disabled
+        })
+    }
+
+    private func reload() {
+        snapshot = TypingJournal.load(from: FileManager.default
+            .containerURL(forSecurityApplicationGroupIdentifier: KeyboardBridge.appGroup)?
+            .appendingPathComponent(TypingJournal.fileName))
+        disabled = TypingJournalSettings().disabledDictationFixes
     }
 }

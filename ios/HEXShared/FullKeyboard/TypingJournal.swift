@@ -25,6 +25,11 @@ struct TypingJournalSettings {
         self.defaults = defaults
     }
 
+    var biasEnabled: Bool {
+        get { defaults?.object(forKey: "copey.bias.enabled") as? Bool ?? true }
+        nonmutating set { defaults?.set(newValue, forKey: "copey.bias.enabled") }
+    }
+
     /// Learn how I type: on until you turn it off. Only a switch you turned off is saved as
     /// off, so an iPhone that never touched it learns.
     var isEnabled: Bool {
@@ -337,6 +342,28 @@ final class TypingJournal {
         }
     }
 
+    static func forgetPersonalFix(_ fix: DictationLearnedFix, language: String) -> Bool {
+        let settings = TypingJournalSettings()
+        guard let url = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: KeyboardBridge.appGroup)?
+            .appendingPathComponent(fileName) else { return false }
+        shared?.flush()
+        let changed = writeQueue.sync { () -> Bool in
+            var snapshot = load(from: url)
+            let count = snapshot.dictationFixes.count
+            snapshot.dictationFixes.removeAll {
+                $0.language == language && $0.isSubstitution &&
+                DictationText.phraseKey($0.heard) == fix.heard &&
+                DictationText.phraseKey($0.meant) == DictationText.phraseKey(fix.meant)
+            }
+            return snapshot.dictationFixes.count < count && writeSnapshot(snapshot, to: url) != nil
+        }
+        guard changed else { return false }
+        settings.disabledDictationFixes.remove(language + ":" + fix.id)
+        bumpEditedAt(settings: settings)
+        shared?.refreshFromDisk(force: true)
+        return true
+    }
+
     private static func bumpEditedAt(settings: TypingJournalSettings) {
         let now = Date().timeIntervalSince1970
         settings.editedAt = max(now.nextUp, settings.editedAt.nextUp, settings.erasedAt.nextUp)
@@ -430,6 +457,13 @@ final class TypingJournal {
     /// The learned dictation fixes, minus the ones switched off in Typing insights.
     func dictationCorrections(language: String? = nil) -> [DictationCorrection] {
         refreshFromDisk(force: true)
+        if CompactUltraModel.personal {
+            guard settings.isEnabled, !settings.isIncognito, let language else { return [] }
+            let disabled = settings.disabledDictationFixes
+            return snapshot.personalFixes(language).filter {
+                !disabled.contains($0.id) && !disabled.contains(language + ":" + $0.id)
+            }.map { DictationCorrection(heard: $0.heard, meant: $0.meant, observations: $0.count) }
+        }
         return snapshot.dictationCorrections(
             disabled: settings.disabledDictationFixes,
             language: settings.learnsPerLanguage ? LanguageLearning.dictationCode(language) : nil
@@ -506,7 +540,8 @@ final class TypingJournal {
             )
         }
         snapshot.dictationFixes = TypingJournalDictationFix.merging(
-            result, into: snapshot.dictationFixes, at: now, language: LanguageLearning.dictationCode(language)
+            result, into: snapshot.dictationFixes, at: now, language: LanguageLearning.dictationCode(language),
+            separateLanguages: CompactUltraModel.personal
         )
         revision += 1
         scheduleSave()

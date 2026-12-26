@@ -49,3 +49,26 @@ Debug readings include a process ID and the number of live, weakly tracked input
 - The recording view already uses UIKit. The keyboard requests 10 Hz instead of 30 Hz in low memory mode. The setup screen keeps language and typing settings available.
 
 The branch keeps the released 8-bit encoder. In a Linux simulation of the exported graphs with a reference frontend and greedy decoder, 25 complete public FLEURS test clips up to 4.8 s yielded 13 word edits for 8-bit and 15 for mixed 4/6-bit over 277 words. Only five clips were Russian. The weight files were 604,712,064 and 346,725,504 bytes. These figures do not measure iPhone RAM, latency or bilingual accuracy. No weights or recordings are checked in.
+
+## Learned corrections and keyboard height
+
+The personal build uses the patched local FluidAudio package and defines COPEY_LEARNED on the keyboard. For an existing checkout, move the old generated build/compact-ultra folder aside before staging the three patches and regenerating the compact project. The installed model assets have not changed.
+
+In CopeyKey open **Learned corrections**. The typing journal and speech bias default to on. The list has no seed words. In a normal autocorrect-enabled field, dictate a sentence, correct a misheard name with the keyboard within 60 seconds and finish the edit by leaving the field. Repeat in the same language. Only consistent substitutions confirmed twice qualify. The list uses language-tagged records already on the phone and ignores older untagged pairs. Protected fields and Incognito skip the new hints. Switch off a pair to suppress it, or swipe the row to forget it. Turning off the speech switch still permits post-transcription corrections. Turning off learning also disables use of learned dictation corrections.
+
+The decoder gets up to 32 high-frequency single-word pairs from the current language per recording. It only reranks close nonblank alternatives in the joint network's top 64. At a word start both full spellings must match. A continuation needs a matching prefix of at least two characters and a competing continuation unique to the correction. The logit margin is 0.40, rising to 0.65 after four observations. These are experimental cutoffs. The original word-boundary replacements still cover phrases and capitalization. Check real names and unrelated similar words before drawing accuracy conclusions.
+
+In Telegram compare a blank field with and without the Paste chip. Debug Layout readings give the input view's top coordinate in its window, view height, window height and applied correction in points. On a large portrait phone the keyboard subtracts 17 points from its requested height only when a matching inset is visible in the keyboard window at appearance. Host-owned space outside that window cannot be measured this way.
+
+### Synthetic checks
+
+After staging, in an authorized Swift 6 environment, run from ios in a temporary build directory.
+
+```sh
+checks=$(mktemp -d)
+python3 benchmark/compact-ultra/learned_checks.py > "$checks/Checks.swift"
+swiftc -swift-version 6 -parse-as-library "$checks/Checks.swift" -o "$checks/check"
+"$checks/check"
+```
+
+The check compiles the edit tracker, learning and decoder decision code with synthetic terms, a minimal in-memory journal snapshot and synthetic geometry. It does not run Core ML or UIKit.

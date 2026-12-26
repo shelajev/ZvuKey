@@ -20,6 +20,7 @@ final class KeyboardViewController: UIInputViewController {
     private var barEmojiPanel: EmojiPanelView?
     private var barEmojiLibrary: EmojiLibrary?
     private var heightConstraint: NSLayoutConstraint?
+    private var measuredBand: CGFloat = 0
     /// The dictation bar's top edge, `barTopInset` below the keyboard's.
     private var barTopConstraint: NSLayoutConstraint?
     /// A thin material under the surface, mounted only when iOS kept an earlier Hex keyboard on
@@ -56,6 +57,12 @@ final class KeyboardViewController: UIInputViewController {
     private var didWarmLexicon = false
     /// Learn how I type: what becomes of each dictation Hex inserts.
     private let dictationEdits = DictationEditTracker()
+    private var trackedDictationLanguage: String?
+    private var correctionLanguage: String? {
+        let settings = LanguageSettings()
+        if CompactUltraModel.personal { return CompactUltraBudget.hint(settings.compactDictationPreference) }
+        return LanguageLearning.dictationCode(settings.effectiveDictationLanguage)
+    }
     private lazy var documentTarget = DocumentProxyTextTarget { [weak self] in self?.textDocumentProxy }
     private lazy var quickFix: QuickFixSession? = CompactUltraModel.personal ? nil : QuickFixSession(target: documentTarget)
     private var quickFixPanel: UIHostingController<QuickFixPanel>?
@@ -175,6 +182,7 @@ final class KeyboardViewController: UIInputViewController {
 
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
+        measuredBand = 0
         fieldReady = false
         reportFullAccess(force: true)
         isRetired = false
@@ -205,6 +213,15 @@ final class KeyboardViewController: UIInputViewController {
         fieldReady = true
         if isShown { syncFromBridge(animated: false) }
         fullKeyboard?.keyboardDidAppear()
+        if CompactUltraModel.personal, let keyboard = fullKeyboard, let window = view.window,
+           traitCollection.userInterfaceIdiom == .phone, keyboard.orientation == .portrait {
+            let top = view.convert(view.bounds, to: window).minY
+            let requested = keyboard.preferredHeight
+            measuredBand = CopeyHeight.adjustment(top: top, width: view.bounds.width,
+                                                  windowHeight: window.bounds.height, requested: requested)
+            applyHeight(requested)
+            KeyboardParakeet.shared.sample("Layout", geometry: [top, view.bounds.height, window.bounds.height, measuredBand])
+        }
         fullKeyboard?.offerModelNotice()
         // Onboarding's practice tells Hex's keyboard on screen from another one, or iOS's
         // dictation, by these.
@@ -379,7 +396,8 @@ final class KeyboardViewController: UIInputViewController {
     /// The keyboard's height. Set once before the first layout (the surface's own height), then
     /// only when the surface asks for another (the emoji search's row), and never animated:
     /// iOS sizes the panel from it while it swaps keyboards.
-    private func applyHeight(_ height: CGFloat) {
+    private func applyHeight(_ requested: CGFloat) {
+        let height = requested - ((250...260).contains(requested) && fullKeyboard?.orientation == .portrait ? measuredBand : 0)
         guard let heightConstraint else {
             let constraint = view.heightAnchor.constraint(equalToConstant: height)
             constraint.priority = UILayoutPriority(999)
@@ -735,15 +753,17 @@ final class KeyboardViewController: UIInputViewController {
         NotificationCenter.default.addObserver(self, selector: #selector(updateBackdrop), name: Self.onScreenDidChange, object: nil)
 
         viewModel.inputViewController = self
-        dictationEdits.onResult = { result in
-            let language = LanguageLearning.dictationCode(LanguageSettings().effectiveDictationLanguage)
+        dictationEdits.onResult = { [weak self] result in
+            guard let self else { return }
+            let language = self.trackedDictationLanguage ?? self.correctionLanguage
             TypingJournal.sharedIfEnabled()?.recordDictation(result, language: language)
         }
         logDictationEdits.onResult = { [weak self] result in
             self?.typingLog?.dictationOutcome(result)
         }
-        localDictation.corrections = {
-            let language = LanguageLearning.dictationCode(LanguageSettings().effectiveDictationLanguage)
+        localDictation.corrections = { [weak self] in
+            guard let self, !CompactUltraModel.personal || self.learnsFromDictation else { return [] }
+            let language = self.correctionLanguage
             return TypingJournal.sharedIfEnabled()?.dictationCorrections(language: language) ?? []
         }
         localDictation.astraField = { [weak self] in self?.astraField }
@@ -1247,7 +1267,10 @@ final class KeyboardViewController: UIInputViewController {
             isWord: dictationWordCheck()
         )
         if learnsFromDictation {
+            let code = correctionLanguage
+            if CompactUltraModel.personal, code != trackedDictationLanguage { dictationEdits.finish(context) }
             dictationEdits.willInsert(heard: heard, inserted: insertion, context: context)
+            trackedDictationLanguage = code
         } else {
             dictationEdits.finish(context)
         }

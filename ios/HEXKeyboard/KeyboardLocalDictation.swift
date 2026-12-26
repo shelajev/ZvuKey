@@ -17,6 +17,7 @@ final class KeyboardLocalDictation {
         let id: String
         let document: UUID?
         var devLanguage: String?
+        let correctionScript = CompactUltraBudget.hint(LanguageSettings().compactDictationPreference)
         var preferences: DictationPipeline.Preferences
         var interrupted = false
         var route: AstraKeyboardRoute?
@@ -1309,7 +1310,8 @@ final class KeyboardLocalDictation {
                 let result = try await KeyboardTranscription.transcribe(
                     url, hints: hints, audioSeconds: seconds, astra: remote,
                     keyboardHints: !job.interrupted && job.route?.context.keyboardHints == true,
-                    devLanguage: job.devLanguage
+                    devLanguage: job.devLanguage,
+                    learned: job.interrupted ? [] : preferences.corrections, correctionScript: job.correctionScript
                 )
                 // A recording left for the next keyboard stays until its text is held.
                 if !job.interrupted { try? FileManager.default.removeItem(at: url) }

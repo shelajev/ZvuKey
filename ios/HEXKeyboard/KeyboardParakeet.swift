@@ -90,7 +90,7 @@ final class KeyboardParakeet {
 
     // Keep only numeric memory readings and fixed stage labels. The app can
     // display these without enabling typing logs or sharing dictated content.
-    func sample(_ stage: StaticString, peak: Int = 0, elapsed: TimeInterval? = nil, micCost: Int? = nil) {
+    func sample(_ stage: StaticString, peak: Int = 0, elapsed: TimeInterval? = nil, micCost: Int? = nil, geometry: [CGFloat] = []) {
         #if DEBUG
         guard CompactUltraModel.personal, let store = KeyboardBridge.sharedDefaults else { return }
         let m = Self.memory()
@@ -101,7 +101,8 @@ final class KeyboardParakeet {
         let context = " · pid \(ProcessInfo.processInfo.processIdentifier) · views \(KeyboardViewController.liveInputViewCount)"
         let duration = elapsed.map { String(format: " · %.0f ms", $0 * 1000) } ?? ""
         let mic = micCost.map { String(format: " · %.2f mic", Self.mb($0)) } ?? ""
-        history.append(reading + peakText + duration + mic + context)
+        let layout = geometry.isEmpty ? "" : " · top/view/window/adjust " + geometry.map { String(Int($0.rounded())) }.joined(separator: "/")
+        history.append(reading + peakText + duration + mic + context + layout)
         store.set(Array(history.suffix(24)), forKey: CompactUltraBudget.memoryHistoryKey)
         #endif
     }
@@ -755,14 +756,27 @@ nonisolated enum CompactFailure: Error {
 enum KeyboardTranscription {
     @MainActor static func transcribe(
         _ url: URL, hints: [String], audioSeconds: Double, astra: String? = nil,
-        keyboardHints: Bool = false, devLanguage: String? = nil
+        keyboardHints: Bool = false, devLanguage: String? = nil,
+        learned: [DictationCorrection] = [], correctionScript: String? = nil
     ) async throws -> KeyboardParakeet.Transcript {
         try Task.checkCancellation()
         if CompactUltraModel.personal {
             guard KeyboardParakeet.usesCompactUltra else { throw CompactFailure.setup }
             guard CompactUltraBudget.accepts(audioSeconds) else { throw CompactFailure.duration }
             let decoder = KeyboardParakeet.shared
+            #if COPEY_LEARNED
+            let settings = TypingJournalSettings()
+            let script = KeyboardParakeet.choice()?.scriptHint
+            let allow = settings.isEnabled && settings.biasEnabled && !settings.isIncognito && script == correctionScript
+            let bias = CopeyWordBias(script: script ?? "", pairs: allow ? learned.map {
+                ($0.heard, $0.meant, $0.observations)
+            } : [])
+            let result = await CopeyWordBias.$current.withValue(bias.count > 0 ? bias : nil) {
+                await decoder.transcribe(url, audioSeconds: audioSeconds)
+            }
+            #else
             let result = await decoder.transcribe(url, audioSeconds: audioSeconds)
+            #endif
             try Task.checkCancellation()
             guard let result, result.recognizer == .compactUltra else {
                 if let failure = decoder.compactFailure { throw failure }

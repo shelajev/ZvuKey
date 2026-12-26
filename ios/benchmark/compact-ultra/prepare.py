@@ -12,7 +12,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 IOS = HERE.parents[1]
 PIN = "84f3724aa6fd7b53cb90360270acdf0276665fb4"
-PACKAGE_SHA256 = "3cd63670a662b5437f7284dea58a677b02b02d0029ef35df0a994539b6f99dc7"
+PACKAGE_SHA256 = "b1ea1418f235808f79a48b604397d3e8a6bc75d9666c05af46464d11645b8555"
 OUTPUT = IOS / "build/compact-ultra"
 NOTICE = "CompactUltra-v1.txt"
 
@@ -44,7 +44,7 @@ def dependency(source, dest):
             ".",
         )
         git("checkout", "--quiet", "--detach", PIN)
-        for patch in ("01-window.patch", "02-buffers.patch"):
+        for patch in ("01-window.patch", "02-buffers.patch", "03-learned.patch"):
             git("apply", "--check", str(HERE / patch))
             git("apply", str(HERE / patch))
         for name in ("FluidAudio", "FastClusterWrapper", "MachTaskSelfWrapper"):
@@ -90,7 +90,7 @@ def trial_project(spec: str) -> str:
     spec = spec.replace("CFBundleDisplayName: ZvuKey", "CopeyKeyProfile: true\n        CFBundleDisplayName: CopeyKey")
     spec = spec.replace("ZvuKey transcribes on this iPhone by default. If you enable remote dictation, your private server sends audio to the provider you choose.", "CopeyKey records your voice for local Ultra dictation.")
     spec = spec.replace("ZvuKey uses Apple's on-device speech recognition for local dictation.", "CopeyKey uses local Ultra for dictation.")
-    return spec
+    return spec.replace("-D ZVUKEY_KEYBOARD ", "-D ZVUKEY_KEYBOARD -D COPEY_LEARNED ")
 
 
 def specs():

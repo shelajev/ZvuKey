@@ -4,6 +4,7 @@ import Foundation
 nonisolated struct DictationCorrection: Equatable, Sendable {
     let heard: String
     let meant: String
+    var observations: Int = 0
 }
 
 /// Applies learned dictation fixes after transcription, with word boundaries and case.

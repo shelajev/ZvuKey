@@ -1,0 +1,109 @@
+--- a/Sources/FluidAudio/ASR/Parakeet/SlidingWindow/TDT/Decoder/TdtDecoderV3.swift
++++ b/Sources/FluidAudio/ASR/Parakeet/SlidingWindow/TDT/Decoder/TdtDecoderV3.swift
+@@ -30,4 +30,77 @@
+ import Foundation
+ import OSLog
++
++/// Per-recording hints. Only rerank acoustically close alternatives that
++/// diverge at the same position in a learned pair. Never turn silence into text.
++public struct CopeyWordBias: Sendable {
++    @TaskLocal public static var current: CopeyWordBias?
++    private let terms: [(heard: String, meant: String, margin: Float)]
++    public let script: String
++    public var count: Int { terms.count }
++
++    public init(script: String, pairs: [(String, String, Int)]) {
++        self.script = script
++        let range = script == "ru" ? 0x0430...0x044f : 0x61...0x7a
++        func valid(_ word: String) -> Bool {
++            (3...40).contains(word.count) && word.unicodeScalars.allSatisfy {
++                range.contains(Int($0.value)) || (script == "ru" && $0.value == 0x451)
++            }
++        }
++        var values: [(String, String, Float)] = []
++        if script == "ru" || script == "en" {
++            for (from, to, n) in pairs where n >= 2 {
++                let heard = from.lowercased(), meant = to.lowercased()
++                guard heard != meant, valid(heard), valid(meant), meant.count >= 4 else { continue }
++                values.append((heard, meant, n >= 4 ? 0.65 : 0.40))
++                if values.count == 32 { break }
++            }
++        }
++        terms = values
++    }
++
++    public func prefer(label: inout Int, score: inout Float, ids: [Int]?, logits: [Float]?,
++                       vocabulary: [Int: String]?, previous: [Int], blank: Int) {
++        guard !terms.isEmpty, label != blank, let ids, let logits, ids.count == logits.count,
++              let vocab = vocabulary, let winner = vocab[label], let rank = ids.firstIndex(of: label),
++              let best = logits.max(), best.isFinite, logits[rank].isFinite else { return }
++        let starts = winner.hasPrefix("▁") || winner.hasPrefix(" ")
++        func letters(_ piece: String) -> String {
++            String(piece.drop(while: { $0 == "▁" || $0 == " " })).lowercased()
++        }
++        var prefix = ""
++        if !starts {
++            var found = false
++            for id in previous.suffix(16).reversed() {
++                guard let part = vocab[id] else { return }
++                prefix = letters(part) + prefix
++                if part.hasPrefix("▁") || part.hasPrefix(" ") { found = true; break }
++            }
++            guard found, prefix.count >= 2 else { return }
++        }
++        let original = prefix + letters(winner)
++        guard original.count > prefix.count else { return }
++        var chosen: Int?
++        for term in terms where term.heard.hasPrefix(original) && term.meant.hasPrefix(prefix)
++            && !term.meant.hasPrefix(original) {
++            for i in ids.indices where ids[i] != blank && ids[i] != label {
++                guard logits[i].isFinite, logits[i] + term.margin >= best,
++                      let piece = vocab[ids[i]],
++                      starts == (piece.hasPrefix("▁") || piece.hasPrefix(" ")) else { continue }
++                let candidate = prefix + letters(piece)
++                guard candidate.count > prefix.count, term.meant.hasPrefix(candidate),
++                      !term.heard.hasPrefix(candidate) else { continue }
++                // At a fresh word boundary require the entire pair, never a generic prefix.
++                if starts && (original != term.heard || candidate != term.meant) { continue }
++                if let chosen, chosen != i { return }
++                chosen = i
++            }
++        }
++        guard let chosen else { return }
++        let sum = logits.reduce(Float(0)) { $0 + expf($1 - best) }
++        guard sum.isFinite, sum > 0 else { return }
++        label = ids[chosen]
++        score = expf(logits[chosen] - best) / sum
++    }
++}
+
+ internal struct TdtDecoderV3: Sendable {
+@@ -130,4 +203,5 @@
+         // for K-length array allocations they'll never use.
+         let needsTopK = language != nil
++        let bias = CopeyWordBias.current.flatMap { $0.script == language?.rawValue ? $0 : nil }
+
+         // Build a stride-aware view so we can access encoder frames without extra copies
+@@ -281,4 +355,6 @@
+
+             // Predict token (what to emit) and duration (how many frames to skip)
++            var biasIDs = decision.topKIds
++            var biasLogits = decision.topKLogits
+             label = decision.token
+             var score = TdtDurationMapping.clampProbability(decision.probability)
+@@ -371,4 +447,6 @@
+                 )
+
++                biasIDs = innerDecision.topKIds
++                biasLogits = innerDecision.topKLogits
+                 label = innerDecision.token
+                 score = TdtDurationMapping.clampProbability(innerDecision.probability)
+@@ -411,4 +489,8 @@
+             // ===== END INNER LOOP =====
+
++            if activeMask, let bias {
++                bias.prefer(label: &label, score: &score, ids: biasIDs, logits: biasLogits,
++                            vocabulary: vocabulary, previous: hypothesis.ySequence, blank: blankId)
++            }
+             // Process non-blank token: emit it and update decoder state
+             if activeMask && label != blankId {

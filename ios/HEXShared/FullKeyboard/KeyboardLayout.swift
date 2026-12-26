@@ -1402,3 +1402,14 @@ nonisolated struct SplitGeometry: Equatable, Sendable {
         return (Array(row[..<(n / 2)]), Array(row[(n / 2)...]))
     }
 }
+
+/// Only subtract a band we can actually see in the extension's window.
+/// Never infer one from the clipboard, focus state or host application.
+nonisolated enum CopeyHeight {
+    static func adjustment(top: CGFloat, width: CGFloat, windowHeight: CGFloat, requested: CGFloat) -> CGFloat {
+        guard width >= 414, width < 500, (250...260).contains(requested),
+              abs(top - 17) <= 0.5, windowHeight >= requested,
+              windowHeight <= requested + 120 else { return 0 }
+        return 17
+    }
+}

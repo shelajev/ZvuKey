@@ -29,7 +29,7 @@ nonisolated struct TypingJournalDictationFix: Codable, Equatable, Sendable {
         _ result: DictationEditResult,
         into records: [TypingJournalDictationFix],
         at now: TimeInterval,
-        language: String? = nil
+        language: String? = nil, separateLanguages: Bool = false
     ) -> [TypingJournalDictationFix] {
         var records = records
         for pair in result.pairs {
@@ -42,7 +42,7 @@ nonisolated struct TypingJournalDictationFix: Codable, Equatable, Sendable {
                 else { continue }
             }
             if let index = records.firstIndex(where: {
-                $0.kind == pair.kind && $0.meant == pair.meant
+                (!separateLanguages || $0.language == language) && $0.kind == pair.kind && $0.meant == pair.meant
                     && DictationText.phraseKey($0.heard) == heardKey
                     && DictationText.phraseKey($0.inserted) == insertedKey
             }) {
@@ -62,6 +62,7 @@ nonisolated struct TypingJournalDictationFix: Codable, Equatable, Sendable {
         }
 
         for index in records.indices where records[index].isSubstitution {
+            if separateLanguages && records[index].language != language { continue }
             if contradicts(result, records[index]) {
                 records[index].contradictions += 1
             }
@@ -120,6 +121,14 @@ nonisolated struct TypingJournalFix: Identifiable, Equatable, Sendable {
 }
 
 extension TypingJournalSnapshot {
+    // Exclude older records with ambiguous language. Keep contradictory edits
+    // in the input so the learning rule can veto unreliable substitutions.
+    func personalFixes(_ code: String) -> [DictationLearnedFix] {
+        guard code == "ru" || code == "en" else { return [] }
+        return DictationLearningRule.learned(from: dictationFixes.filter { $0.language == code })
+            .sorted { $0.count == $1.count ? $0.id < $1.id : $0.count > $1.count }
+    }
+
     /// Word fixes counted under Words you fix most in Typing insights, most frequent first.
     var typingFixes: [TypingJournalFix] {
         struct Pair: Hashable {
