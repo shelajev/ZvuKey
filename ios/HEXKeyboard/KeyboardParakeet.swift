@@ -103,7 +103,8 @@ final class KeyboardParakeet {
         let mic = micCost.map { String(format: " · %.2f mic", Self.mb($0)) } ?? ""
         let layout = geometry.isEmpty ? "" : " · top/view/window/adjust " + geometry.map { String(Int($0.rounded())) }.joined(separator: "/")
         history.append(reading + peakText + duration + mic + context + layout)
-        store.set(Array(history.suffix(24)), forKey: CompactUltraBudget.memoryHistoryKey)
+        // Dev writes a line or two per window, so a long recording needs more room.
+        store.set(Array(history.suffix(CompactUltraModel.devOnly ? 60 : 24)), forKey: CompactUltraBudget.memoryHistoryKey)
         #endif
     }
 
@@ -770,11 +771,12 @@ enum KeyboardTranscription {
             let start = Date()
             await monitor.trimForCompact()
             if KeyboardDevBudget.available() < KeyboardDevBudget.load {
+                await KeyboardGigaAM.shared.releaseIdle()
                 try await Task.sleep(for: .milliseconds(350))
                 await monitor.trimForCompact()
             }
             try Task.checkCancellation()
-            monitor.sample("Dev Q8 start \(Int(audioSeconds * 1000))ms")
+            monitor.sample("Dev Q8 audio \(Int(audioSeconds * 1000))ms · trim \(Int(Date().timeIntervalSince(start) * 1000))ms")
             let peak = FootprintPeak()
             peak.start()
             var success = false

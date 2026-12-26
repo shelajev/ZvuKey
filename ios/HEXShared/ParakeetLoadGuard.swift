@@ -74,6 +74,11 @@ nonisolated struct ParakeetLoadGuard {
         return now().timeIntervalSince1970 - at < Self.setAsideDuration
     }
 
+    /// At least one load or run on this build ended the process and none has succeeded since.
+    var hasInterruption: Bool {
+        defaults.string(forKey: countBuildKey) == build && defaults.integer(forKey: interruptionsKey) > 0
+    }
+
     func begin() {
         defaults.set(now().timeIntervalSince1970, forKey: loadingKey)
         defaults.set(build, forKey: countBuildKey)

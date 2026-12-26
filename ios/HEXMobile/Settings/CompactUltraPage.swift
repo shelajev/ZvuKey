@@ -373,7 +373,7 @@ struct CopeyKeySetup: View {
                 Section("Keyboard dictation") {
                     if shared && CompactUltraModel.devOnly {
                         Text("GigaAM Dev · Q8 · CPU").font(.headline)
-                        Text("English and Russian · 5-second windows · longer recordings split automatically.")
+                        Text("English and Russian · Adaptive 5–8 second windows · longer recordings split automatically.")
                         if dev.downloading != nil {
                             ProgressView(value: dev.progress)
                             Text(dev.progress >= 1 ? "Verifying GigaAM Dev…" : "Downloading 255 MB over Wi-Fi…")

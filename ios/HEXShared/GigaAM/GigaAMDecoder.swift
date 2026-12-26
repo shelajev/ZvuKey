@@ -5,6 +5,10 @@ import CTranscribe
 #endif
 import Foundation
 
+/// The model is loaded but a recognition session didn't open, usually for lack
+/// of memory. Unlike `.load`, it says nothing about the file.
+nonisolated struct GigaAMSessionError: Error {}
+
 /// Handles stay inside the transcriber actor. Each utterance or pause-delimited
 /// phrase gets a fresh decoder session, so no text carries over.
 nonisolated final class GigaAMDecoder {
@@ -32,13 +36,24 @@ nonisolated final class GigaAMDecoder {
     deinit { transcribe_model_free(handle) }
 
     func recognize(_ samples: ArraySlice<Float>) throws -> String {
+        // The app's transcriber keeps its existing error.
+        do {
+            return try recognize(samples, report: { _ in })
+        } catch is GigaAMSessionError {
+            throw GigaAMError.load
+        }
+    }
+
+    func recognize(_ samples: ArraySlice<Float>, report: (String) -> Void) throws -> String {
         guard let count = Int32(exactly: samples.count), count > 0 else { throw GigaAMError.decode }
         var parameters = transcribe_session_params()
         transcribe_session_params_init(&parameters)
         parameters.n_threads = Int32(min(4, max(1, ProcessInfo.processInfo.activeProcessorCount - 1)))
         var session: OpaquePointer?
-        guard transcribe_session_init(handle, &parameters, &session) == TRANSCRIBE_OK, let session else {
-            throw GigaAMError.load
+        let setup = transcribe_session_init(handle, &parameters, &session)
+        guard setup == TRANSCRIBE_OK, let session else {
+            report("Dev session status \(setup.rawValue)")
+            throw GigaAMSessionError()
         }
         defer { withExtendedLifetime(self) { transcribe_session_free(session) } }
         transcribe_set_abort_callback(session, { _ in Task.isCancelled }, nil)
@@ -49,6 +64,7 @@ nonisolated final class GigaAMDecoder {
             transcribe_run(session, $0.baseAddress, count, &options)
         }
         try Task.checkCancellation()
+        if status != TRANSCRIBE_OK { report("Dev run status \(status.rawValue)") }
         if status == TRANSCRIBE_ERR_ABORTED { throw CancellationError() }
         guard status == TRANSCRIBE_OK, let bytes = transcribe_full_text(session),
               let transcript = String(validatingCString: bytes) else { throw GigaAMError.decode }

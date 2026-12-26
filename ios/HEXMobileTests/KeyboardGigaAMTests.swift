@@ -85,11 +85,12 @@ final class KeyboardGigaAMTests: XCTestCase {
             XCTFail("Low memory must stop work before opening the file")
         } catch GigaAMError.insufficientMemory {}
         // A same-sized file passes the cheap preflight. The memory failure
-        // must still keep the keyboard in the app until the next copy.
+        // keeps the released keyboard in the app until the next copy. The Dev
+        // build may try again once memory is free.
         let sparse = try FileHandle(forWritingTo: local.file(.developer))
         try sparse.truncate(atOffset: UInt64(GigaAMModel.developer.artifact.bytes))
         try sparse.close()
-        XCTAssertFalse(decoder.canStart(files: local))
+        XCTAssertEqual(decoder.canStart(files: local), CompactUltraModel.devOnly)
         settings.keyboardDevEnabled = false
         XCTAssertNil(settings.keyboardDevCopy)
         settings.keyboardDevEnabled = true
@@ -227,6 +228,90 @@ final class KeyboardGigaAMTests: XCTestCase {
         XCTAssertThrowsError(try KeyboardDevAudio.transcribe(url, recover: true) { _ in
             throw GigaAMError.insufficientMemory
         }) { XCTAssertEqual($0 as? GigaAMError, .insufficientMemory) }
+    }
+
+    func testHeadroomLossAndLongFailuresFallBackWithoutLosingFrames() throws {
+        let rate = GigaAMSegments.sampleRate
+        let short = KeyboardDevBudget.shortWindow
+        for count in [8 * rate, 20 * rate + 3] {
+            let samples = (0..<count).map { Int16(($0 % 12_000) + 1) }
+            let url = try recording(samples)
+            defer { try? FileManager.default.removeItem(at: url) }
+            // Lose headroom at each check in turn: choosing a window, just before
+            // recognition, after a failure and during a split retry.
+            for drop in 1...10 {
+                var checks = 0
+                var offset = 0
+                _ = try KeyboardDevAudio.transcribe(url, recover: true, windowLimit: {
+                    checks += 1
+                    // Headroom that comes back must not restore the long window.
+                    return checks == drop ? short : KeyboardDevBudget.window
+                }) { segment in
+                    if checks >= drop { XCTAssertLessThanOrEqual(segment.count, short) }
+                    XCTAssertEqual(segment.first, Float(samples[offset]) / 32_768)
+                    // Long windows fail and must come back in short pieces.
+                    guard segment.count <= short else { return "" }
+                    offset += segment.count
+                    return "да"
+                }
+                XCTAssertEqual(offset, count, "drop at check \(drop)")
+            }
+        }
+    }
+
+    func testNoisyPauseBeatsAShortDipInsideAWord() throws {
+        let rate = GigaAMSegments.sampleRate
+        var samples = (0..<10 * rate).map { Int16($0.isMultiple(of: 2) ? 1_600 : -1_600) }
+        for index in 5 * rate..<5 * rate + rate * 2 / 5 { samples[index] = index.isMultiple(of: 2) ? 100 : -100 }
+        for index in rate * 43 / 10..<rate * 436 / 100 { samples[index] = 0 }
+        let url = try recording(samples)
+        defer { try? FileManager.default.removeItem(at: url) }
+        var lengths = [Int]()
+        _ = try KeyboardDevAudio.transcribe(url, recover: true) { segment in
+            lengths.append(segment.count)
+            return "да"
+        }
+        XCTAssertEqual(lengths, [rate * 52 / 10, rate * 48 / 10])
+    }
+
+    func testWindowBudgetAndResidencyFollowVisibilityPressureAndClock() {
+        let room = 50 << 20
+        XCTAssertEqual(KeyboardDevBudget.windowLimit(free: room, pressure: false), KeyboardDevBudget.window)
+        XCTAssertEqual(KeyboardDevBudget.windowLimit(free: room - 1, pressure: false), KeyboardDevBudget.shortWindow)
+        XCTAssertEqual(KeyboardDevBudget.windowLimit(free: room, pressure: true), KeyboardDevBudget.shortWindow)
+
+        let now = ContinuousClock.now
+        var residency = KeyboardDevResidency()
+        XCTAssertEqual(residency.refusal(free: room, now: now), "hidden")
+        residency.show(1)
+        residency.show(2)
+        residency.hide(1)
+        XCTAssertNil(residency.refusal(free: room, now: now), "A newer keyboard is still on screen")
+        XCTAssertEqual(residency.refusal(free: KeyboardDevBudget.retention - 1, now: now), "memory")
+        residency.warn(now: now)
+        XCTAssertEqual(residency.refusal(free: room, now: now + .seconds(59)), "pressure")
+        XCTAssertNil(residency.refusal(free: room, now: now + .seconds(60)))
+        residency.hide(2)
+        XCTAssertEqual(residency.refusal(free: room, now: now + .seconds(60)), "hidden")
+
+        let deadline = now + KeyboardDevResidency.idle
+        XCTAssertFalse(KeyboardDevResidency.lapsed(deadline, now: now + .seconds(29)))
+        XCTAssertTrue(KeyboardDevResidency.lapsed(deadline, now: now + .seconds(3_600)))
+        XCTAssertTrue(KeyboardDevResidency.lapsed(nil, now: now))
+    }
+
+    func testOnlyModelFailuresSetDevAside() {
+        XCTAssertFalse(KeyboardGigaAM.setsAside(GigaAMSessionError(), personal: true))
+        XCTAssertFalse(KeyboardGigaAM.setsAside(GigaAMError.insufficientMemory, personal: true))
+        XCTAssertFalse(KeyboardGigaAM.setsAside(CancellationError(), personal: true))
+        for personal in [true, false] {
+            XCTAssertTrue(KeyboardGigaAM.setsAside(GigaAMError.load, personal: personal))
+            XCTAssertTrue(KeyboardGigaAM.setsAside(GigaAMError.integrity, personal: personal))
+            XCTAssertFalse(KeyboardGigaAM.setsAside(GigaAMError.decode, personal: personal))
+        }
+        // The released keyboard keeps its behavior.
+        XCTAssertTrue(KeyboardGigaAM.setsAside(GigaAMSessionError(), personal: false))
+        XCTAssertTrue(KeyboardGigaAM.setsAside(GigaAMError.insufficientMemory, personal: false))
     }
 
     private func recording(_ speech: [Int16]) throws -> URL {

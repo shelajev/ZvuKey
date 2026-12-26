@@ -158,6 +158,7 @@ final class KeyboardViewController: UIInputViewController {
     deinit {
         // iOS frees a keyboard it never said disappeared without another word.
         let id = keyboardID
+        if CompactUltraModel.devOnly { KeyboardGigaAM.shared.keyboardDisappeared(id) }
         Task { @MainActor in
             KeyboardViewController.onScreen.disappeared(id)
             KeyboardViewController.inputViews.removeValue(forKey: id)?.view?.unmountHexViews()
@@ -196,6 +197,7 @@ final class KeyboardViewController: UIInputViewController {
         quickFix?.refresh()
         fullKeyboard?.prepareForField()
         isShown = true
+        if CompactUltraModel.devOnly { KeyboardGigaAM.shared.keyboardAppeared(keyboardID) }
         Self.onScreen.appeared(keyboardID, in: currentDocument)
         updateBackdrop()
         beginTypingLogSession(trigger: "appear")
@@ -313,6 +315,7 @@ final class KeyboardViewController: UIInputViewController {
         TypingJournal.sharedIfEnabled()?.flush()
         AdaptiveTouch.current?.save()
         isShown = false
+        if CompactUltraModel.devOnly { KeyboardGigaAM.shared.keyboardDisappeared(keyboardID) }
         Self.onScreen.disappeared(keyboardID)
         launchWork.forEach { $0.cancel() }
         launchWork = []
@@ -340,6 +343,7 @@ final class KeyboardViewController: UIInputViewController {
 
     override func didReceiveMemoryWarning() {
         super.didReceiveMemoryWarning()
+        if CompactUltraModel.devOnly { KeyboardGigaAM.shared.memoryWarning() }
         quickFix?.dismiss()
         memoryWarned = true
         // First: it is the cheapest of the keyboard's models to load again.
@@ -720,6 +724,7 @@ final class KeyboardViewController: UIInputViewController {
         barCoreHaptics?.tearDown()
         barCoreHaptics = nil
         isShown = false
+        if CompactUltraModel.devOnly { KeyboardGigaAM.shared.keyboardDisappeared(keyboardID) }
         isRetired = true
         recoveringMemory?.cancel()
         launchWork.forEach { $0.cancel() }
@@ -739,6 +744,7 @@ final class KeyboardViewController: UIInputViewController {
         mountSurface()
         fullKeyboard?.prepareForField()
         isShown = true
+        if CompactUltraModel.devOnly { KeyboardGigaAM.shared.keyboardAppeared(keyboardID) }
         syncFromBridge(animated: false)
         schedulePoll(force: true)
         if viewIfLoaded?.window != nil {
@@ -1428,6 +1434,7 @@ final class KeyboardViewController: UIInputViewController {
             KeyboardNeuralLM.shared.yieldForDictation()
             await KeyboardNeuralLM.shared.waitForRelease()
             guard !Task.isCancelled, self.isShown, !self.localDictation.isActive else { return }
+            if CompactUltraModel.devOnly { await KeyboardGigaAM.shared.releaseIdle() }
             await KeyboardParakeet.shared.recoverIdleHeadroom()
             try? await Task.sleep(for: .milliseconds(150))
             guard !Task.isCancelled, self.isShown, !self.localDictation.isActive else { return }

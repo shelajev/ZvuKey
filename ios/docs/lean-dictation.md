@@ -1,6 +1,6 @@
 # CopeyKey · personal iPhone build
 
-CopeyKey keeps swipe typing and defaults to English and Russian. Switch languages by swiping the space bar. GigaAM Dev Q8_0 is the only keyboard recognizer. The project still links the previous Compact dependencies for comparison builds. The app handles installation, repair and keyboard settings only. Apple Speech fallback, live Apple transcription, Apple Intelligence cleanup and remote dictation are disabled in this profile.
+CopeyKey keeps swipe typing and defaults to English and Russian. Switch languages by swiping the space bar. GigaAM Dev Q8_0 is the only keyboard recognizer. It reads windows of up to 8 seconds, or 5 when memory is short, and keeps the verified model mapped for up to 30 seconds between dictations. Audio is not kept with it. The project still links the previous Compact dependencies for comparison builds. The app handles installation, repair and keyboard settings only. Apple Speech fallback, live Apple transcription, Apple Intelligence cleanup and remote dictation are disabled in this profile.
 
 ## Try it on a Mac
 
@@ -23,9 +23,11 @@ Open CopeyKey on Wi-Fi. The app downloads 255,076,352 bytes automatically, verif
 ## GigaAM Dev phone checks
 
 1. Dictate a short phrase in Russian and another in English. Look for **GigaAM Dev** after each insertion. Layout affects formatting. Dev detects speech without a language hint.
-2. Dictate continuously for 15–30 seconds. The CPU decoder opens once per recording and reads windows of up to five seconds, preferring pauses. Check words near splits.
-3. Switch apps, swipe and repeat. Compare debug readings **Dev Q8 start** and **Dev Q8 done** or **failed**. The trial requires 40 MiB free before capture, 36 before loading and 24 before each decode. These are admission checks, not measured peaks.
-4. Before setup finishes, check the keyboard offers setup guidance without starting another recognizer.
+2. Dictate continuously for 15–30 seconds, in a quiet room and with background noise. Check words near splits. Windows are up to 8 seconds with 50 MiB free and no memory warning in the last minute, otherwise 5. Headroom is checked again before each inference. Once it falls, the rest of that recording uses 5-second windows. A failed window over 5 seconds is reread in shorter pieces. Splits prefer a pause measured against background noise, then the quietest 120 ms. `[…]` marks audio that could not be recognized.
+3. Dictate twice within 30 seconds. The second turn should show **verified cache** and **reuse**. The first turn in each keyboard process hashes the whole file. Later turns skip that while the file's identity is unchanged. The model stays mapped for 30 seconds only while a keyboard is on screen, with 44 MiB free and no recent warning.
+4. Switch apps, swipe and repeat. In debug readings, compare each window's length, cap and cut, inference time and free memory, then **Dev total** with **retained** or the release reason. The trial requires 40 MiB free before capture, 36 before loading and 24 before each decode. These are admission checks, not measured peaks. The simulator cannot validate them.
+5. If iOS ends the keyboard during a recording, the next keyboard process stays at 5 seconds. A second interruption in a row sets the model aside for a day or until repair.
+6. Before setup finishes, check the keyboard offers setup guidance without starting another recognizer.
 
 ## Previous Compact Ultra build
 
