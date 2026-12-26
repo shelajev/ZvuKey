@@ -90,7 +90,7 @@ final class KeyboardParakeet {
 
     // Keep only numeric memory readings and fixed stage labels. The app can
     // display these without enabling typing logs or sharing dictated content.
-    func sample(_ stage: StaticString, peak: Int = 0, elapsed: TimeInterval? = nil, micCost: Int? = nil, geometry: [CGFloat] = []) {
+    func sample(_ stage: String, peak: Int = 0, elapsed: TimeInterval? = nil, micCost: Int? = nil, geometry: [CGFloat] = []) {
         #if DEBUG
         guard CompactUltraModel.personal, let store = KeyboardBridge.sharedDefaults else { return }
         let m = Self.memory()
@@ -774,7 +774,7 @@ enum KeyboardTranscription {
                 await monitor.trimForCompact()
             }
             try Task.checkCancellation()
-            monitor.sample("Dev Q8 start")
+            monitor.sample("Dev Q8 start \(Int(audioSeconds * 1000))ms")
             let peak = FootprintPeak()
             peak.start()
             var success = false
@@ -782,7 +782,11 @@ enum KeyboardTranscription {
                 monitor.sample(success ? "Dev Q8 done" : "Dev Q8 failed", peak: peak.stop(),
                                elapsed: Date().timeIntervalSince(start))
             }
-            let text = try await KeyboardGigaAM.shared.transcribe(url, files: files)
+            let text = try await KeyboardGigaAM.shared.transcribe(url, files: files, report: { event in
+                #if DEBUG
+                Task { @MainActor in KeyboardParakeet.shared.sample(event) }
+                #endif
+            })
             try Task.checkCancellation()
             let language = SpeechLanguage(locale: Locale(identifier: devLanguage), module: .speech)
             noteLanguage(language)

@@ -52,6 +52,7 @@ actor KeyboardGigaAM {
     func transcribe(
         _ audio: URL,
         files: GigaAMFiles,
+        report: @Sendable (String) -> Void = { _ in },
         available: @Sendable () -> Int = KeyboardDevBudget.available
     ) throws -> String {
         try Task.checkCancellation()
@@ -61,7 +62,7 @@ actor KeyboardGigaAM {
         state.begin()
         defer { state.end(loaded: completed) }
         do {
-            let text = try decode(audio, path: files.file(.developer), available: available)
+            let text = try decode(audio, path: files.file(.developer), report: report, available: available)
             completed = true
             return text
         } catch let error as GigaAMError {
@@ -77,14 +78,14 @@ actor KeyboardGigaAM {
         }
     }
 
-    private func decode(_ audio: URL, path: URL, available: () -> Int) throws -> String {
+    private func decode(_ audio: URL, path: URL, report: (String) -> Void, available: () -> Int) throws -> String {
         guard available() >= KeyboardDevBudget.load else { throw GigaAMError.insufficientMemory }
         let artifact = GigaAMModel.developer.artifact
         try artifact.verify(path)
         try Task.checkCancellation()
         guard available() >= KeyboardDevBudget.load else { throw GigaAMError.insufficientMemory }
         let decoder = try GigaAMDecoder(path: path, variant: artifact.variant)
-        return try KeyboardDevAudio.transcribe(audio) { samples in
+        return try KeyboardDevAudio.transcribe(audio, report: report) { samples in
             guard available() >= KeyboardDevBudget.decode else { throw GigaAMError.insufficientMemory }
             return try decoder.recognize(samples)
         }

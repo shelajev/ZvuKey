@@ -186,10 +186,10 @@ final class KeyboardGigaAMTests: XCTestCase {
         let url = try recording(samples)
         defer { try? FileManager.default.removeItem(at: url) }
         var count = 0
-        XCTAssertThrowsError(try KeyboardDevAudio.transcribe(url) { segment in
+        XCTAssertThrowsError(try KeyboardDevAudio.transcribe(url, recover: false) { segment in
             count += 1
             if count == 1 {
-                XCTAssertEqual(segment.count, 88_000)
+                XCTAssertEqual(segment.count, KeyboardDevBudget.window == 80_000 ? 39_600 : 88_000)
                 return "первая часть"
             }
             return ""
@@ -203,6 +203,30 @@ final class KeyboardGigaAMTests: XCTestCase {
         }) {
             XCTAssertEqual($0 as? GigaAMError, .noSpeech)
         }
+    }
+
+    func testRecoverLongDevRecording() throws {
+        let url = try recording([Int16](repeating: 800, count: KeyboardDevBudget.window * 3))
+        defer { try? FileManager.default.removeItem(at: url) }
+        var calls = 0
+        let text = try KeyboardDevAudio.transcribe(url, recover: true) { segment in
+            calls += 1
+            XCTAssertLessThanOrEqual(segment.count, KeyboardDevBudget.window)
+            switch calls {
+            case 1: return "начало"
+            case 2: return ""
+            case 3: return "middle"
+            case 4, 5: throw GigaAMError.decode
+            default: return "конец"
+            }
+        }
+        XCTAssertTrue(text.hasPrefix("начало middle […] конец"))
+        XCTAssertThrowsError(try KeyboardDevAudio.transcribe(url, recover: true) { _ in "" }) {
+            XCTAssertEqual($0 as? GigaAMError, .noSpeech)
+        }
+        XCTAssertThrowsError(try KeyboardDevAudio.transcribe(url, recover: true) { _ in
+            throw GigaAMError.insufficientMemory
+        }) { XCTAssertEqual($0 as? GigaAMError, .insufficientMemory) }
     }
 
     private func recording(_ speech: [Int16]) throws -> URL {

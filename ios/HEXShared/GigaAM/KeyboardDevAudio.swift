@@ -8,7 +8,11 @@ nonisolated enum KeyboardDevAudio {
     private static let rate = GigaAMSegments.sampleRate
     private static let window = KeyboardDevBudget.window
 
-    static func transcribe(_ url: URL, recognize: (ArraySlice<Float>) throws -> String) throws -> String {
+    static func transcribe(
+        _ url: URL, recover: Bool = CompactUltraModel.devOnly,
+        report: (String) -> Void = { _ in },
+        recognize: (ArraySlice<Float>) throws -> String
+    ) throws -> String {
         let input = try AVAudioFile(forReading: url)
         let format = input.processingFormat
         guard format.sampleRate == Double(rate), format.channelCount == 1,
@@ -18,7 +22,12 @@ nonisolated enum KeyboardDevAudio {
         guard input.length >= minimum else { throw GigaAMError.noSpeech }
         var start: AVAudioFramePosition = 0
         var phrases = [String]()
+        let multi = recover && input.length > window
+        var index = 0
+        var recognized = false
+        var decodeFailed = false
         while start < input.length {
+            index += 1
             try Task.checkCancellation()
             let remaining = Int(input.length - start)
             let count = min(window, remaining)
@@ -38,18 +47,60 @@ nonisolated enum KeyboardDevAudio {
                 samples.append(contentsOf: UnsafeBufferPointer(start: channel, count: read))
             }
             guard samples.allSatisfy(\.isFinite) else { throw GigaAMError.decode }
-            let end = remaining <= window ? count : boundary(in: samples, limit: min(window, remaining - minimum))
+            // Leave enough context for the last phrase instead of a subsecond stub.
+            let tail = multi ? rate : minimum
+            let end = remaining <= window ? count : boundary(in: samples, limit: min(window, remaining - tail))
             let segment = samples[..<end]
             start += AVAudioFramePosition(end)
-            guard vDSP.maximumMagnitude(segment) > 0.0001 else { continue }
-            let phrase = try recognize(segment)
+            let label = "Dev #\(index) \(end * 1000 / rate)ms"
+            guard vDSP.maximumMagnitude(segment) > 0.0001 else {
+                report(label + " silence")
+                continue
+            }
+            var phrase = ""
+            var failed = false
+            do {
+                phrase = try recognize(segment)
+            } catch GigaAMError.decode where multi {
+                failed = true
+            }
+            if multi && phrase.isEmpty {
+                // Very quiet pauses can still have a nonzero noise floor.
+                if !failed && vDSP.maximumMagnitude(segment) < 0.001 {
+                    report(label + " quiet")
+                    continue
+                }
+                report(label + (failed ? " decode error" : " empty"))
+                try Task.checkCancellation()
+                // Give edge phonemes some silence without borrowing words from
+                // adjacent windows. Never exceed the original sample budget.
+                let pad = min(rate / 4, (window - end) / 2)
+                if pad > 0 {
+                    var padded = [Float](repeating: 0, count: end + 2 * pad)
+                    padded.replaceSubrange(pad..<(pad + end), with: segment)
+                    do {
+                        phrase = try recognize(padded[...])
+                    } catch GigaAMError.decode {
+                        failed = true
+                    }
+                }
+                if phrase.isEmpty {
+                    decodeFailed = decodeFailed || failed
+                    if phrases.last != "[…]" { phrases.append("[…]") }
+                    report(label + " gap")
+                    continue
+                }
+                report(label + " recovered")
+            }
             guard !phrase.isEmpty else {
                 throw start == input.length && phrases.isEmpty ? GigaAMError.noSpeech : GigaAMError.decode
             }
+            recognized = true
             phrases.append(phrase)
+            report(label + " ok")
         }
         try Task.checkCancellation()
-        guard !phrases.isEmpty else { throw GigaAMError.noSpeech }
+        guard recognized else { throw decodeFailed ? GigaAMError.decode : GigaAMError.noSpeech }
         return phrases.joined(separator: " ")
     }
 
