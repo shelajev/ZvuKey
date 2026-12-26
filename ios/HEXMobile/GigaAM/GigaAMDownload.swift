@@ -9,6 +9,20 @@ actor GigaAMInstaller {
         self.files = files
     }
 
+    /// Setup-only builds keep a single verified copy in the shared container.
+    func prepareSharedDev(progress: @escaping @Sendable (Double) -> Void) async throws {
+        if files.contains(.developer) {
+            do {
+                try GigaAMModel.developer.artifact.verify(files.file(.developer))
+            } catch GigaAMError.integrity {
+                try files.remove(.developer)
+            }
+        }
+        try await download(.developer, cellular: false, progress: progress)
+        try FileManager.default.setAttributes([.protectionKey: FileProtectionType.completeUnlessOpen],
+                                              ofItemAtPath: files.file(.developer).path)
+    }
+
     func publishDeveloper(to keyboard: GigaAMFiles) throws {
         try keyboard.publishDeveloper(from: files)
     }
@@ -117,6 +131,35 @@ final class GigaAMDownloads {
             } catch {
                 guard !Task.isCancelled else { return }
                 errorMessage = (error as? GigaAMError)?.errorDescription ?? GigaAMError.download.errorDescription
+            }
+        }
+    }
+
+    func prepareCopeyDev(repair: Bool = false) {
+        guard CompactUltraModel.devOnly, task == nil, !preparingKeyboard, let keyboard else { return }
+        refresh()
+        if !repair && keyboardDevEnabled && GigaAMModel.developer.artifact.hasExpectedSize(keyboard.file(.developer)) {
+            return
+        }
+        errorMessage = nil
+        downloading = .developer
+        progress = 0
+        task = Task { [self] in
+            defer {
+                refresh()
+                downloading = nil
+                task = nil
+            }
+            do {
+                try await GigaAMInstaller(files: keyboard).prepareSharedDev { [weak self] value in
+                    Task { @MainActor in
+                        guard let self, self.downloading == .developer else { return }
+                        self.progress = max(self.progress, value)
+                    }
+                }
+                settings.keyboardDevEnabled = true
+            } catch {
+                errorMessage = "Couldn’t prepare GigaAM Dev. Check Wi-Fi and free space, then tap Repair."
             }
         }
     }

@@ -1412,7 +1412,7 @@ final class KeyboardViewController: UIInputViewController {
         guard recoveringMemory == nil, !localDictation.isActive,
               !KeyboardLocalDictation.microphoneInUse, !KeyboardParakeet.shared.compactBusy,
               isShown, hasFullAccess, !attemptedRecovery,
-              KeyboardParakeet.usesCompactUltra else { return }
+              CompactUltraModel.devOnly || KeyboardParakeet.usesCompactUltra else { return }
         recoveringMemory = Task { @MainActor [weak self] in
             guard let self else { return }
             defer {
@@ -1506,7 +1506,7 @@ final class KeyboardViewController: UIInputViewController {
             guard let self else { return }
             // Where the keyboard's memory is tight, the typing model makes room for dictation.
             KeyboardNeuralLM.shared.yieldForDictation()
-            if KeyboardParakeet.usesCompactUltra {
+            if CompactUltraModel.devOnly || KeyboardParakeet.usesCompactUltra {
                 fullKeyboard?.handleMemoryWarning() // Drop rebuildable typing caches before capture.
             }
             self.localDictation.start(

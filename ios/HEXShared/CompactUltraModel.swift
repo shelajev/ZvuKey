@@ -13,6 +13,9 @@ nonisolated enum CompactUltraModel {
     // A build property, independent of user preferences, model files and App Group access.
     static let personal = included || (Bundle.main.object(forInfoDictionaryKey: "CopeyKeyProfile") as? Bool == true)
 
+    // Build selection shared by the app and keyboard. Ignore previous model preferences.
+    static let devOnly = personal
+
     static let included = Bundle.main.url(forResource: "CompactUltra-v1", withExtension: "txt") != nil
     static let folder = "compact-ultra-v1"
     static let encoderName = "Folded.mlmodelc"

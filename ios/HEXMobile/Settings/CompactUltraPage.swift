@@ -304,10 +304,18 @@ extension DictationController {
     /// Seed the private App Group once. A deliberate repair reapplies the preset.
     static func applyPersonalDefaults(force: Bool = false, store: UserDefaults? = KeyboardBridge.sharedDefaults) {
         guard let store else { return }
-        let key = "copeyKey.profile.v1"
+        if CompactUltraModel.devOnly {
+            let languages = LanguageSettings(defaults: store)
+            languages.setEnglishOnly(false)
+            languages.gigaAMModel = .developer
+            KeyboardParakeetSettings(defaults: store).isEnabled = false
+            MultilingualParakeetSettings(defaults: store).isEnabled = false
+            CompactUltraSettings(defaults: store).isEnabled = false
+        }
+        let key = CompactUltraModel.devOnly ? "copeyKey.dev.v1" : "copeyKey.profile.v1"
         guard force || !store.bool(forKey: key) else { return }
         let languages = LanguageSettings(defaults: store)
-        languages.gigaAMModel = nil
+        if !CompactUltraModel.devOnly { languages.gigaAMModel = nil }
         languages.dictationLanguage = nil
         languages.keyboardLanguages = [.english, .russian]
         languages.dictationFollowsKeyboard = true
@@ -319,15 +327,21 @@ extension DictationController {
         DictationTranslationSettings(defaults: store).isEnabled = false
         LiveDictationSettings(defaults: store).showsPreview = false
         LiveDictationSettings(defaults: store).typesIntoField = false
-        KeyboardParakeetSettings(defaults: store).isEnabled = true
-        MultilingualParakeetSettings(defaults: store).isEnabled = true
-        CompactUltraSettings(defaults: store).isEnabled = true
+        if !CompactUltraModel.devOnly {
+            KeyboardParakeetSettings(defaults: store).isEnabled = true
+            MultilingualParakeetSettings(defaults: store).isEnabled = true
+            CompactUltraSettings(defaults: store).isEnabled = true
+        }
         store.set(true, forKey: key)
     }
 
     func repairPersonalUltra() {
         guard CompactUltraModel.personal else { return }
         Self.applyPersonalDefaults(force: true)
+        if CompactUltraModel.devOnly {
+            GigaAMDownloads.shared.prepareCopeyDev(repair: true)
+            return
+        }
         KeyboardParakeetKillGuard.forget()
         let keyboard = KeyboardParakeetSettings()
         keyboard.purgesCompiled = true
@@ -345,7 +359,8 @@ struct CopeyKeySetup: View {
     @State private var oldEncoder = false
     @State private var removalFailed = false
     @State private var readings: [String] = []
-    private let compact = CompactUltraDownload.shared
+    private var compact: CompactUltraDownload { .shared }
+    private let dev = GigaAMDownloads.shared
 
     private var legacy: URL { SpeechModelStore.parakeetUltra.appendingPathComponent("Encoder.mlmodelc") }
     private var shared: Bool {
@@ -356,7 +371,20 @@ struct CopeyKeySetup: View {
         NavigationStack {
             List {
                 Section("Keyboard dictation") {
-                    if shared {
+                    if shared && CompactUltraModel.devOnly {
+                        Text("GigaAM Dev · Q8 · CPU").font(.headline)
+                        Text("English and Russian · 5-second windows · longer recordings split automatically.")
+                        if dev.downloading != nil {
+                            ProgressView(value: dev.progress)
+                            Text(dev.progress >= 1 ? "Verifying GigaAM Dev…" : "Downloading 255 MB over Wi-Fi…")
+                        } else if let message = dev.errorMessage {
+                            Text(verbatim: message)
+                        } else if dev.keyboardDevEnabled {
+                            Label("Ready for the keyboard", systemImage: "checkmark.circle")
+                        }
+                        Button("Repair GigaAM Dev") { dev.prepareCopeyDev(repair: true) }
+                            .disabled(dev.downloading != nil)
+                    } else if shared {
                         PersonalUltraCard()
                     } else {
                         Text("Shared storage unavailable. Check the App Group on both targets in Xcode.")
@@ -394,7 +422,7 @@ struct CopeyKeySetup: View {
                     }
                 }
                 #endif
-                if oldEncoder && compact.installed && compact.progress == nil {
+                if !CompactUltraModel.devOnly && oldEncoder && compact.installed && compact.progress == nil {
                     Section("Storage") {
                         Button("Remove unused standard encoder", role: .destructive) {
                             do {
@@ -413,6 +441,10 @@ struct CopeyKeySetup: View {
                 guard value == .active, shared else { return }
                 monitor.refresh()
                 readings = KeyboardBridge.sharedDefaults?.stringArray(forKey: CompactUltraBudget.memoryHistoryKey) ?? []
+                if CompactUltraModel.devOnly {
+                    dev.prepareCopeyDev()
+                    return
+                }
                 oldEncoder = FileManager.default.fileExists(atPath: legacy.path)
                 compact.refresh()
                 if compact.installed {
@@ -463,11 +495,13 @@ private struct CopeyCorrectionsPage: View {
             Section {
                 Toggle("Learn how I type", isOn: $enabled)
                     .onChange(of: enabled) { _, value in TypingJournalSettings().isEnabled = value }
-                Toggle("Favor learned spellings in speech", isOn: $bias)
-                    .disabled(!enabled)
-                    .onChange(of: bias) { _, value in TypingJournalSettings().biasEnabled = value }
+                if !CompactUltraModel.devOnly {
+                    Toggle("Favor learned spellings in speech", isOn: $bias)
+                        .disabled(!enabled)
+                        .onChange(of: bias) { _, value in TypingJournalSettings().biasEnabled = value }
+                }
             } footer: {
-                Text("Correct a dictated word twice the same way within a minute of each dictation. CopeyKey remembers consistent fixes on this device. Speech uses close matches for single words. Turning off speech hints leaves text corrections on.")
+                Text("Correct a dictated word twice the same way within a minute of each dictation. CopeyKey remembers consistent fixes on this device.")
             }
             ForEach(["en", "ru"], id: \.self) { code in
                 Section(code == "ru" ? "Russian" : "English") {

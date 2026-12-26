@@ -16,6 +16,7 @@ nonisolated enum CompactUltraBudget {
     /// Keep a normal project unchanged. A 6 GB device is a conservative fallback
     /// until the extension has reported a usable process limit.
     static var lean: Bool {
+        if CompactUltraModel.devOnly { return true }
         guard CompactUltraModel.included, CompactUltraSettings().isEnabled else { return false }
         return constrained(limit: KeyboardParakeetSettings().keyboardLimit,
                            physical: ProcessInfo.processInfo.physicalMemory)

@@ -75,7 +75,7 @@ nonisolated enum KeyboardDictationBlock: Equatable, Sendable {
     var line: String {
         switch self {
         case .gigaAM:
-            String(localized: "Open ZvuKey to dictate with GigaAM")
+            CompactUltraModel.devOnly ? "Open CopeyKey → Repair GigaAM Dev." : String(localized: "Open ZvuKey to dictate with GigaAM")
         case .speechModel(let language):
             String(localized: "Download \(SpeechModelUnavailable.interfaceName(language)) in ZvuKey to dictate")
         case .languageUnavailable(let language):

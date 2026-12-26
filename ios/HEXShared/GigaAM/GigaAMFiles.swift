@@ -22,7 +22,7 @@ nonisolated enum GigaAMError: HexDescribedError, NoSpeechError {
     var keyboardHint: String? {
         switch self {
         case .insufficientMemory: String(localized: "Not enough memory to dictate here")
-        case .integrity, .load: String(localized: "Open ZvuKey to dictate with GigaAM")
+        case .integrity, .load: CompactUltraModel.devOnly ? "Open CopeyKey → Repair GigaAM Dev." : String(localized: "Open ZvuKey to dictate with GigaAM")
         case .download, .decode, .noSpeech: nil
         }
     }

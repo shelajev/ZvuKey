@@ -1,6 +1,6 @@
 # CopeyKey · personal iPhone build
 
-CopeyKey keeps swipe typing and defaults to English and Russian. Switch languages by swiping the space bar. Compact Ultra is the only keyboard recognizer. The app handles installation, repair and keyboard settings only. Apple Speech fallback, live Apple transcription, Apple Intelligence cleanup and remote dictation are disabled in this profile.
+CopeyKey keeps swipe typing and defaults to English and Russian. Switch languages by swiping the space bar. GigaAM Dev Q8_0 is the only keyboard recognizer. The project still links the previous Compact dependencies for comparison builds. The app handles installation, repair and keyboard settings only. Apple Speech fallback, live Apple transcription, Apple Intelligence cleanup and remote dictation are disabled in this profile.
 
 ## Try it on a Mac
 
@@ -17,6 +17,19 @@ open HEXMobile.xcodeproj
 ```
 
 Select **HEXMobile** and the phone, then Run. The installed names are **CopeyKey** and **CopeyKey Keyboard**. Some inherited copy still says ZvuKey. After the first generation, `python3 scripts/personal-project.py` remembers the Compact project and signing choices. Restage after changes to the generator or FluidAudio patch.
+
+Open CopeyKey on Wi-Fi. The app downloads 255,076,352 bytes automatically, verifies SHA-256 and stores one shared GGUF file. Existing Ultra files stay on disk and are ignored. Wait for **Ready for the keyboard**. On a fresh install allow the microphone, add CopeyKey Keyboard and enable Full Access. **Repair GigaAM Dev** verifies the file, replaces a corrupt copy and resets interrupted loads. Switch keyboards and back after repair.
+
+## GigaAM Dev phone checks
+
+1. Dictate a short phrase in Russian and another in English. Look for **GigaAM Dev** after each insertion. Layout affects formatting. Dev detects speech without a language hint.
+2. Dictate continuously for 15–30 seconds. The CPU decoder opens once per recording and reads windows of up to five seconds, preferring pauses. Check words near splits.
+3. Switch apps, swipe and repeat. Compare debug readings **Dev Q8 start** and **Dev Q8 done** or **failed**. The trial requires 40 MiB free before capture, 36 before loading and 24 before each decode. These are admission checks, not measured peaks.
+4. Before setup finishes, check the keyboard offers setup guidance without starting another recognizer.
+
+## Previous Compact Ultra build
+
+The remaining notes describe the earlier build at `a38e89c`. Use that revision to reproduce the Ultra comparison.
 
 Open CopeyKey on Wi-Fi. Allow the microphone, add CopeyKey Keyboard and enable Full Access. Leave about 3 GB free during installation. A clean install transfers **642,238,370 bytes** of model assets. The folded encoder ZIP is 605,290,144 bytes. The remaining 36,948,226 bytes comprise the preprocessor, decoder, joint network and vocabulary from FluidInference/parakeet-ultra-coreml at revision `95eaa59a39d4394f047a4dc5cce480388a60d1b6`. The app verifies each file and publishes a separate completion marker. Standard Ultra and English V2 are unnecessary.
 

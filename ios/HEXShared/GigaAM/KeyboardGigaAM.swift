@@ -3,12 +3,12 @@ import Foundation
 import os
 
 /// The file is mapped. The budget covers capture, the decoder workspace and
-/// an eight-second window, which added about 26 MiB in the simulator probe.
+/// bounded audio windows. CopeyKey retires capture before opening the decoder.
 nonisolated enum KeyboardDevBudget {
-    static let window = 8 * GigaAMSegments.sampleRate
-    static let start = 56 << 20
-    static let load = 40 << 20
-    static let decode = 32 << 20
+    static let window = (CompactUltraModel.devOnly ? 5 : 8) * GigaAMSegments.sampleRate
+    static let start = (CompactUltraModel.devOnly ? 40 : 56) << 20
+    static let load = (CompactUltraModel.devOnly ? 36 : 40) << 20
+    static let decode = (CompactUltraModel.devOnly ? 24 : 32) << 20
 
     static func available() -> Int {
         #if targetEnvironment(simulator)
@@ -68,7 +68,9 @@ actor KeyboardGigaAM {
             // If the failure came after capture, avoid losing another phrase.
             // A silent or undecodable recording is not a model failure.
             switch error {
-            case .insufficientMemory, .load, .integrity: state.setAside()
+            case .insufficientMemory:
+                if !CompactUltraModel.devOnly { state.setAside() }
+            case .load, .integrity: state.setAside()
             case .download, .decode, .noSpeech: break
             }
             throw error

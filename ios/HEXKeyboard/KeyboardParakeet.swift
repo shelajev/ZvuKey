@@ -107,7 +107,7 @@ final class KeyboardParakeet {
         #endif
     }
 
-    private func trimForCompact() async {
+    func trimForCompact() async {
         await Task.detached(priority: .userInitiated) {
             _ = malloc_zone_pressure_relief(nil, 0)
         }.value
@@ -137,6 +137,7 @@ final class KeyboardParakeet {
     }
 
     static func choice() -> Choice? {
+        guard !CompactUltraModel.devOnly else { return nil }
         let plan = KeyboardParakeetPlan.current()
         if let language = plan.compactUltraLanguage, let encoder = CompactUltraSettings().encoder(for: plan) {
             let preference = LanguageSettings().compactDictationPreference
@@ -155,6 +156,7 @@ final class KeyboardParakeet {
     /// Hex's download, then loads the model it would use, off the main thread, when it fits.
     /// `memoryWarned`: iOS warned the keyboard's view controller about memory since it opened.
     func warmUp(memoryWarned: Bool = false, afterCapture: Bool = false, trimmed: Bool = false) {
+        guard !CompactUltraModel.devOnly else { return }
         guard compactBusy == afterCapture else { return }
         let measured = Self.memory()
         if measured.available > 0 {
@@ -760,6 +762,33 @@ enum KeyboardTranscription {
         learned: [DictationCorrection] = [], correctionScript: String? = nil
     ) async throws -> KeyboardParakeet.Transcript {
         try Task.checkCancellation()
+        if CompactUltraModel.devOnly {
+            guard let devLanguage, LanguageSettings().keyboardDevEnabled, let files = GigaAMFiles.keyboard else {
+                throw GigaAMError.load
+            }
+            let monitor = KeyboardParakeet.shared
+            let start = Date()
+            await monitor.trimForCompact()
+            if KeyboardDevBudget.available() < KeyboardDevBudget.load {
+                try await Task.sleep(for: .milliseconds(350))
+                await monitor.trimForCompact()
+            }
+            try Task.checkCancellation()
+            monitor.sample("Dev Q8 start")
+            let peak = FootprintPeak()
+            peak.start()
+            var success = false
+            defer {
+                monitor.sample(success ? "Dev Q8 done" : "Dev Q8 failed", peak: peak.stop(),
+                               elapsed: Date().timeIntervalSince(start))
+            }
+            let text = try await KeyboardGigaAM.shared.transcribe(url, files: files)
+            try Task.checkCancellation()
+            let language = SpeechLanguage(locale: Locale(identifier: devLanguage), module: .speech)
+            noteLanguage(language)
+            success = true
+            return .init(text: text, language: language, recognizer: .gigaAMDev)
+        }
         if CompactUltraModel.personal {
             guard KeyboardParakeet.usesCompactUltra else { throw CompactFailure.setup }
             guard CompactUltraBudget.accepts(audioSeconds) else { throw CompactFailure.duration }

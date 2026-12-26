@@ -312,6 +312,11 @@ nonisolated struct LanguageSettings {
 
     /// The app and the extension must agree even when Apple has no Russian speech asset.
     func gigaAMChoice(preferred: [String] = Locale.preferredLanguages) -> GigaAMChoice? {
+        if CompactUltraModel.devOnly {
+            // Dev detects speech itself. The layout controls formatting only.
+            let locale = compactDictationPreference ?? wantedDictationLanguage(preferred: preferred)
+            return GigaAMChoice(model: .developer, language: locale?.hasPrefix("ru") == true ? "ru-RU" : "en-US")
+        }
         guard !englishOnly, let model = gigaAMModel else { return nil }
         let language = wantedDictationLanguage(preferred: preferred) ?? "ru-RU"
         switch KeyboardLanguage.matching(language) {

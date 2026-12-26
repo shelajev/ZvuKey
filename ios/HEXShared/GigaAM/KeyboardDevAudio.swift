@@ -12,7 +12,7 @@ nonisolated enum KeyboardDevAudio {
         let input = try AVAudioFile(forReading: url)
         let format = input.processingFormat
         guard format.sampleRate == Double(rate), format.channelCount == 1,
-              let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(window))
+              let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 4096)
         else { throw GigaAMError.decode }
         let minimum = Int(EmptyCapture.minimumDuration * Double(rate))
         guard input.length >= minimum else { throw GigaAMError.noSpeech }
@@ -23,11 +23,20 @@ nonisolated enum KeyboardDevAudio {
             let remaining = Int(input.length - start)
             let count = min(window, remaining)
             input.framePosition = start
-            try input.read(into: buffer, frameCount: AVAudioFrameCount(count))
-            guard buffer.frameLength == count, let channel = buffer.floatChannelData?[0] else {
-                throw GigaAMError.decode
+            // A successful AVAudioFile read can return fewer frames than requested.
+            // Keep just a small scratch buffer alongside the decoder window.
+            var samples = [Float]()
+            samples.reserveCapacity(count)
+            while samples.count < count {
+                try Task.checkCancellation()
+                let requested = min(Int(buffer.frameCapacity), count - samples.count)
+                try input.read(into: buffer, frameCount: AVAudioFrameCount(requested))
+                let read = Int(buffer.frameLength)
+                guard read > 0, read <= requested, let channel = buffer.floatChannelData?[0] else {
+                    throw GigaAMError.decode
+                }
+                samples.append(contentsOf: UnsafeBufferPointer(start: channel, count: read))
             }
-            let samples = Array(UnsafeBufferPointer(start: channel, count: count))
             guard samples.allSatisfy(\.isFinite) else { throw GigaAMError.decode }
             let end = remaining <= window ? count : boundary(in: samples, limit: min(window, remaining - minimum))
             let segment = samples[..<end]

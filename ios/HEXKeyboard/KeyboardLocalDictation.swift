@@ -378,7 +378,7 @@ final class KeyboardLocalDictation {
         if Self.pendingOtherAudioResume { releaseAudioSession() }
         guard !KeyboardParakeet.shared.compactBusy else { return }
         // Keep the capability recheck after an earlier WebKit failure.
-        if KeyboardParakeet.usesCompactUltra, !KeyboardCaptureAvailability().isUnavailable { return }
+        if CompactUltraModel.devOnly || KeyboardParakeet.usesCompactUltra, !KeyboardCaptureAvailability().isUnavailable { return }
         guard Self.isSupported, capture == nil, !isActive, Self.ownership.canAcquire(by: ownerID) else { return }
         let headroom = os_proc_available_memory()
         let needed = Self.sharedCapture == nil ? Self.startHeadroomNeeded : Self.restartHeadroomNeeded
@@ -625,11 +625,11 @@ final class KeyboardLocalDictation {
                        armed: Bool, automatic: Bool) -> String? {
         let log = KeyboardProbeLog.shared
         guard !KeyboardParakeet.shared.compactBusy else { return nil }
-        if CompactUltraModel.personal && !KeyboardParakeet.usesCompactUltra {
+        if CompactUltraModel.personal && !CompactUltraModel.devOnly && !KeyboardParakeet.usesCompactUltra {
             fail(CompactFailure.setup.instruction, duration: 10)
             return nil
         }
-        if KeyboardParakeet.usesCompactUltra {
+        if CompactUltraModel.devOnly || KeyboardParakeet.usesCompactUltra {
             guard !Self.microphoneInUse else { return nil }
             guard hasMemoryToStart else {
                 KeyboardParakeet.shared.releaseForOtherModel()
@@ -655,7 +655,12 @@ final class KeyboardLocalDictation {
         if let choice = settings.gigaAMChoice() {
             guard choice.model == .developer, settings.keyboardDevEnabled, KeyboardGigaAM.shared.canStart() else {
                 devCheck = nil
-                fail(String(localized: "Open ZvuKey to dictate with GigaAM"))
+                if CompactUltraModel.devOnly {
+                    fail(KeyboardDevBudget.available() < KeyboardDevBudget.start
+                        ? "Low memory. Switch keyboards and back." : "Open CopeyKey → Repair GigaAM Dev.")
+                } else {
+                    fail(String(localized: "Open ZvuKey to dictate with GigaAM"))
+                }
                 return nil
             }
             job.devLanguage = choice.language
@@ -677,7 +682,7 @@ final class KeyboardLocalDictation {
             watch: KeyboardCaptureWatch(startedAt: requestedTime),
             resources: .awaitingAudioSession(timeline: timeline)
         )
-        let measure = KeyboardParakeet.usesCompactUltra
+        let measure = CompactUltraModel.devOnly || KeyboardParakeet.usesCompactUltra
         let baseline = measure ? os_proc_available_memory() : 0
         guard let capture = acquireCaptureForStart(in: host) else {
             fail(UserFacingError.Context.microphone.fallback, detail: "No memory or slot for secondary capture web view")
@@ -1243,7 +1248,7 @@ final class KeyboardLocalDictation {
         sink.stopLive()
         endCaptureOwnership()
         releaseAudioSession()
-        let compact = KeyboardParakeet.usesCompactUltra
+        let compact = CompactUltraModel.devOnly || KeyboardParakeet.usesCompactUltra
         if compact { retireCompactCapture() }
         let job = state.job
         job.stream?.freeze()

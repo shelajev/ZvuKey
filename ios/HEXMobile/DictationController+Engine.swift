@@ -356,6 +356,7 @@ extension DictationController {
         settings: LanguageSettings = LanguageSettings(),
         models: SpeechModelEnvironment = SpeechModelEnvironment()
     ) async -> any LocalTranscribing {
+        if CompactUltraModel.devOnly, let choice = settings.gigaAMChoice() { return GigaAMTranscriber(choice: choice) }
         if CompactUltraModel.personal {
             return models.makeUltra(settings.compactDictationPreference ?? "en-US")
         }
@@ -396,6 +397,7 @@ extension DictationController {
 
     /// Reuse a ready decoder when the shortcut changes but the model does not.
     func nextTranscriber(_ preset: (any LocalTranscribing)?) async -> any LocalTranscribing {
+        if CompactUltraModel.devOnly, let choice = languageSettings.gigaAMChoice() { return GigaAMTranscriber(choice: choice) }
         if CompactUltraModel.personal {
             let language = languageSettings.compactDictationPreference ?? "en-US"
             if let current = transcriber as? ParakeetUltraTranscriber, isModelReady {
